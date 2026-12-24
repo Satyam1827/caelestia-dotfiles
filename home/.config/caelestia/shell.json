@@ -6,5 +6,10 @@
     },
     "dashboard": {
         "showWeather": true
+    },
+    "general": {
+        "apps": {
+            "explorer": ["nautilus"]
+        }
     }
 }
