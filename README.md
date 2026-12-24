@@ -5,7 +5,7 @@ Reproducible Arch Linux dotfiles for a dual Hyprland/Caelestia (quickshell) and 
 ## What is included
 
 - `packages/pacman.txt`: 198 explicitly installed native packages.
-- `packages/aur.txt`: 20 explicitly installed AUR/foreign packages, including `yay`, `caelestia-shell`, `caelestia-cli`, `brave-bin`, `zen-browser-bin`, `zed`, and themes.
+- `packages/aur.txt`: 21 explicitly installed AUR/foreign packages, including `yay`, `caelestia-shell`, `caelestia-cli`, `ytm-rs-bin` (Aeri), `brave-bin`, `zen-browser-bin`, and themes.
 - `home/`: active configs for Caelestia, Hyprland, fish, foot, fastfetch, btop, micro, Thunar, GTK 3/4, qtengine, uwsm, cava, Zed, fuzzel, waybar/rofi/kitty/alacritty/i3/picom/polybar, starship, autostart, shell dotfiles, `.face` (EXIF metadata stripped), `next-wallpaper` helper, desktop entries, and 10 GNOME user extensions.
 - `gnome/dconf/`: curated GNOME dconf exports for desktop, shell/extensions, mutter, nautilus, settings-daemon (media keys), Console, Extensions, Tweaks, and Software.
 - `assets/backgrounds/`: the one retained unique wallpaper from the earlier duplicate cleanup.
