@@ -1,0 +1,30 @@
+#!/bin/bash
+
+WALLPAPER_DIR="$HOME/backgrounds/wallpaper"
+STATE_FILE="$HOME/.cache/current-wallpaper-index"
+
+mkdir -p "$(dirname "$STATE_FILE")"
+
+mapfile -t WALLPAPERS < <(
+    find "$WALLPAPER_DIR" -type f \
+    \( -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.png" -o -iname "*.webp" \) \
+    | sort
+)
+
+[ ${#WALLPAPERS[@]} -eq 0 ] && exit 1
+
+if [ -f "$STATE_FILE" ]; then
+    INDEX=$(cat "$STATE_FILE")
+else
+    INDEX=-1
+fi
+
+INDEX=$(( (INDEX + 1) % ${#WALLPAPERS[@]} ))
+
+gsettings set org.gnome.desktop.background picture-uri \
+    "file://${WALLPAPERS[$INDEX]}"
+
+gsettings set org.gnome.desktop.background picture-uri-dark \
+    "file://${WALLPAPERS[$INDEX]}"
+
+echo "$INDEX" > "$STATE_FILE"

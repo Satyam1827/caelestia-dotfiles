@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist gettext-domain="launchpad-search">
+  <schema id="org.gnome.shell.extensions.launchpad-search" path="/org/gnome/shell/extensions/launchpad-search/">
+    <key name="toggle-launcher" type="as">
+      <default><![CDATA[['<Super><Alt>space']]]></default>
+      <summary>Shortcut that opens the search</summary>
+    </key>
+    <key name="web-search-url" type="s">
+      <default>'https://www.google.com/search?q=%s'</default>
+      <summary>Web search address, %s is replaced by the searched text</summary>
+    </key>
+    <key name="max-results" type="i">
+      <range min="3" max="20"/>
+      <default>8</default>
+      <summary>Maximum number of results shown</summary>
+    </key>
+    <key name="keyword-searches" type="a{ss}">
+      <default>{'@y': 'https://www.youtube.com/results?search_query=%s', '@w': 'https://en.wikipedia.org/w/index.php?search=%s'}</default>
+      <summary>Keyword searches: typing the keyword before the text opens the address, %s is replaced by the text</summary>
+    </key>
+    <key name="search-bookmarks" type="b">
+      <default>false</default>
+      <summary>Show the bookmarks of the default browser in the results</summary>
+    </key>
+  </schema>
+</schemalist>

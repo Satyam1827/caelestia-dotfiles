@@ -1,0 +1,93 @@
+.launcher-panel {
+  width: 640px;
+  padding: 8px;
+  border-radius: 18px;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.launcher-panel-glass {
+  background-color: rgba(30, 30, 34, 0.55);
+}
+
+.launcher-panel-solid {
+  background-color: rgba(36, 36, 40, 0.97);
+}
+
+.launcher-entry {
+  padding: 10px 12px;
+  font-size: 1.3em;
+  color: #ffffff;
+  caret-color: #ffffff;
+  selection-background-color: -st-accent-color;
+  selected-color: -st-accent-fg-color;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.launcher-entry-icon {
+  icon-size: 18px;
+  padding-right: 6px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.launcher-separator {
+  height: 1px;
+  margin: 4px 6px 6px;
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.launcher-scroll {
+  max-height: 460px;
+}
+
+.launcher-results {
+  spacing: 2px;
+}
+
+.launcher-result {
+  padding: 7px 10px;
+  border-radius: 12px;
+  color: #ffffff;
+  background-color: transparent;
+}
+
+.launcher-result:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.launcher-result:selected {
+  color: -st-accent-fg-color;
+  background-color: -st-accent-color;
+}
+
+.launcher-result-row {
+  spacing: 12px;
+}
+
+.launcher-result-icon {
+  icon-size: 32px;
+}
+
+.launcher-result-title {
+  font-weight: 600;
+}
+
+.launcher-result-subtitle {
+  font-size: 0.82em;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.launcher-result-kind {
+  font-size: 0.8em;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.launcher-result:selected .launcher-result-subtitle {
+  color: -st-accent-fg-color;
+}
+
+.launcher-result:selected .launcher-result-kind {
+  color: -st-accent-fg-color;
+}
