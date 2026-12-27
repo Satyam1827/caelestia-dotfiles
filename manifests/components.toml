@@ -1,0 +1,319 @@
+# Declarative component registry for caelestia-setup.
+# Users can add or customize components here without recompiling the installer.
+
+[meta]
+schema_version = 1
+repo_url = "https://github.com/Satyam1827/caelestia-dotfiles.git"
+wallpaper_repo = "https://github.com/mylinuxforwork/wallpaper.git"
+default_gnome_wallpaper = "city-rain.png"
+default_caelestia_wallpaper = "symmetry-in-the-stillness.jpg"
+fallback_background = "assets/backgrounds/2026-07-08-21-53-11-wallhaven-q2klwq.jpg"
+
+[[components]]
+id = "core_packages"
+name = "Core System Packages"
+category = "Core"
+description = "Native Arch packages from packages/pacman.txt (excludes bootloader/kernel when skipped)"
+required = true
+recommended = true
+privilege = "elevated"
+depends_on = []
+conflicts_with = []
+hardware_gate = "any"
+package_files = ["packages/pacman.txt"]
+aur_package_files = []
+skip_bootloader_option = true
+
+[[components]]
+id = "aur_packages"
+name = "AUR Packages"
+category = "Core"
+description = "AUR applications and Caelestia shell (bootstraps yay if missing)"
+required = false
+recommended = true
+privilege = "elevated"
+depends_on = ["core_packages"]
+conflicts_with = []
+hardware_gate = "any"
+package_files = []
+aur_package_files = ["packages/aur.txt"]
+
+[[components]]
+id = "gpu_drivers"
+name = "Adaptive GPU Drivers"
+category = "Hardware"
+description = "Auto-selects Intel, AMD, NVIDIA, or hybrid Intel+NVIDIA drivers (skipped on VM/none)"
+required = false
+recommended = true
+privilege = "elevated"
+depends_on = ["core_packages"]
+conflicts_with = []
+hardware_gate = "detected_gpu"
+package_files = []
+aur_package_files = []
+
+[[components]]
+id = "gpu_helpers"
+name = "Hybrid GPU Wrappers & Env"
+category = "Hardware"
+description = "Intel Vulkan pin, VA-API Qt hints, prime-run, btop-gpu, and iGPU-pinned mpvpaper"
+required = false
+recommended = true
+privilege = "user"
+depends_on = ["hyprland_caelestia"]
+conflicts_with = []
+hardware_gate = "intel_or_hybrid"
+
+[[components]]
+id = "hyprland_caelestia"
+name = "Hyprland & Caelestia Shell"
+category = "Desktop"
+description = "Hyprland compositor config, Caelestia shell.json, HyprMod profile, keybinds, and state"
+required = true
+recommended = true
+privilege = "user"
+depends_on = []
+conflicts_with = []
+hardware_gate = "any"
+config_paths = [
+  ".config/caelestia",
+  ".config/hypr",
+  ".config/uwsm",
+]
+
+[[components]]
+id = "terminals_shells"
+name = "Terminals, Shells & CLI"
+category = "Shell & CLI"
+description = "Bash/Zsh/Fish dotfiles, Starship, Kitty, Foot, Alacritty, Ghostty, Fastfetch, Micro, pss"
+required = false
+recommended = true
+privilege = "user"
+depends_on = []
+conflicts_with = []
+hardware_gate = "any"
+config_paths = [
+  ".bashrc",
+  ".bash_profile",
+  ".profile",
+  ".zshrc",
+  ".config/fish",
+  ".config/starship.toml",
+  ".config/kitty",
+  ".config/foot",
+  ".config/alacritty",
+  ".config/ghostty",
+  ".config/fastfetch",
+  ".config/micro",
+  ".config/btop",
+  ".config/htop",
+  ".config/nvtop",
+  ".local/bin/pss",
+]
+
+[[components]]
+id = "themes_appearance"
+name = "Themes, Fonts & Caelestia Palette"
+category = "Appearance"
+description = "Dynamic Caelestia colors across GTK 3/4, qtengine, Fuzzel, Cava, Zed, btop, htop, nvtop"
+required = false
+recommended = true
+privilege = "user"
+depends_on = ["hyprland_caelestia"]
+conflicts_with = []
+hardware_gate = "any"
+config_paths = [
+  ".config/gtk-3.0",
+  ".config/gtk-4.0",
+  ".config/qtengine",
+  ".config/fuzzel",
+  ".config/cava",
+  ".config/zed",
+]
+
+[[components]]
+id = "desktop_apps_configs"
+name = "Desktop App Configs & Helpers"
+category = "Desktop"
+description = "Thunar, xfce4, mpv, rofi, waybar, networkmanager-dmenu, octopi, pavucontrol, autostart, next-wallpaper"
+required = false
+recommended = true
+privilege = "user"
+depends_on = []
+conflicts_with = []
+hardware_gate = "any"
+config_paths = [
+  ".config/Thunar",
+  ".config/xfce4",
+  ".config/mpv",
+  ".config/rofi",
+  ".config/waybar",
+  ".config/networkmanager-dmenu",
+  ".config/octopi",
+  ".config/picom",
+  ".config/pavucontrol.ini",
+  ".config/user-dirs.dirs",
+  ".local/bin/next-wallpaper",
+  ".local/share/applications",
+]
+
+[[components]]
+id = "legacy_x11"
+name = "Archived i3 & Polybar Configs"
+category = "Optional"
+description = "Legacy X11 configs kept for reference (packages are not installed by default)"
+required = false
+recommended = false
+privilege = "user"
+depends_on = []
+conflicts_with = []
+hardware_gate = "any"
+config_paths = [
+  ".config/i3",
+  ".config/polybar",
+]
+
+[[components]]
+id = "gnome_desktop"
+name = "GNOME Settings & Extensions"
+category = "Desktop"
+description = "GNOME dconf settings (wallpaper, blur, Console, Nautilus) and 10 user extensions"
+required = false
+recommended = true
+privilege = "user"
+depends_on = []
+conflicts_with = []
+hardware_gate = "any"
+config_paths = [
+  ".local/share/gnome-shell/extensions",
+]
+
+[[components]]
+id = "va_wall"
+name = "va-wall Live Video Wallpapers"
+category = "Hardware"
+description = "Builds vendored Rust v0.9.0 zero-copy Intel VA-API + VeBox live wallpaper daemon"
+required = false
+recommended = true
+privilege = "user"
+depends_on = ["hyprland_caelestia"]
+conflicts_with = []
+hardware_gate = "intel_or_hybrid"
+
+[[components]]
+id = "openwhispr_helper"
+name = "OpenWhispr Helper & Keybinds"
+category = "Optional Apps"
+description = "Dictation toggle script, Hyprland binds, desktop entries, icon, and optional uinput rule"
+required = false
+recommended = true
+privilege = "user"
+depends_on = ["hyprland_caelestia"]
+conflicts_with = []
+hardware_gate = "any"
+
+[[components]]
+id = "openwhispr_app"
+name = "Download OpenWhispr AppImage"
+category = "Optional Apps"
+description = "Fetches latest x86_64 AppImage (~550 MiB) from GitHub Releases into ~/Downloads"
+required = false
+recommended = false
+privilege = "user"
+depends_on = ["openwhispr_helper"]
+conflicts_with = []
+hardware_gate = "any"
+
+[[components]]
+id = "isle_extension"
+name = "Download Isle GNOME Extension"
+category = "Optional Apps"
+description = "Runs official zickrian/isle installer script (notch/island for GNOME Shell)"
+required = false
+recommended = false
+privilege = "user"
+depends_on = ["gnome_desktop"]
+conflicts_with = []
+hardware_gate = "any"
+
+[[components]]
+id = "opencode_app"
+name = "Install OpenCode AI Agent"
+category = "Optional Apps"
+description = "Installs opencode from Arch extra repository via pacman"
+required = false
+recommended = false
+privilege = "elevated"
+depends_on = []
+conflicts_with = []
+hardware_gate = "any"
+
+[[components]]
+id = "location_timer"
+name = "GeoClue Weather Location Timer"
+category = "Services"
+description = "Refreshes Caelestia weatherLocation every 15 min from Wi-Fi/GPS (off by default)"
+required = false
+recommended = false
+privilege = "user"
+depends_on = ["hyprland_caelestia"]
+conflicts_with = []
+hardware_gate = "any"
+config_paths = [
+  ".local/bin/caelestia-location",
+  ".local/bin/caelestia-location-update",
+  ".config/systemd/user/caelestia-location.service",
+  ".config/systemd/user/caelestia-location.timer",
+]
+
+[[components]]
+id = "system_services"
+name = "System Services & udev Rules"
+category = "Services"
+description = "Enables bluetooth, NetworkManager, timesyncd, gdm, NVIDIA sleep units (if present), and uinput rule"
+required = false
+recommended = true
+privilege = "elevated"
+depends_on = []
+conflicts_with = []
+hardware_gate = "any"
+
+[[components]]
+id = "wallpapers"
+name = "Static Wallpaper Pack (~1.5 GB)"
+category = "Appearance"
+description = "Clones mylinuxforwork/wallpaper or links an existing local wallpaper folder"
+required = false
+recommended = true
+privilege = "user"
+depends_on = []
+conflicts_with = []
+hardware_gate = "any"
+
+[[components]]
+id = "personal_git"
+name = "Git Identity (~/.gitconfig)"
+category = "Personal"
+description = "Preserves existing ~/.gitconfig by default; optionally set name/email or copy repo config"
+required = false
+recommended = false
+privilege = "user"
+depends_on = []
+conflicts_with = []
+hardware_gate = "any"
+
+[[components]]
+id = "personal_avatar"
+name = "Profile Avatar (~/.face)"
+category = "Personal"
+description = "Preserves existing ~/.face by default; optionally pick custom image or copy repo avatar"
+required = false
+recommended = false
+privilege = "user"
+depends_on = []
+conflicts_with = []
+hardware_gate = "any"
+
+[package_aliases]
+ytm-rs-bin = ["ytm-rs"]
+freedownloadmanager = ["freedownloadmanager-bin"]

@@ -1,0 +1,11 @@
+id = "minimal"
+name = "Minimal"
+description = "Essential Hyprland/Caelestia desktop, terminals, shells, and dynamic theme — skips heavy apps and GNOME."
+components = [
+  "core_packages",
+  "hyprland_caelestia",
+  "terminals_shells",
+  "themes_appearance",
+]
+upgrade_outdated_packages = false
+skip_bootloader_pkgs = true

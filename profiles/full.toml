@@ -1,0 +1,21 @@
+id = "full"
+name = "Full Mirror"
+description = "Complete dual Hyprland/Caelestia + GNOME setup matching the reference laptop (excludes personal git/avatar by default)."
+components = [
+  "core_packages",
+  "aur_packages",
+  "gpu_drivers",
+  "gpu_helpers",
+  "hyprland_caelestia",
+  "terminals_shells",
+  "themes_appearance",
+  "desktop_apps_configs",
+  "gnome_desktop",
+  "va_wall",
+  "openwhispr_helper",
+  "location_timer",
+  "wallpapers",
+  "system_services",
+]
+upgrade_outdated_packages = true
+skip_bootloader_pkgs = false

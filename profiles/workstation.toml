@@ -1,0 +1,19 @@
+id = "workstation"
+name = "Workstation"
+description = "Recommended daily-driver Hyprland/Caelestia environment with adaptive GPU helpers, va-wall (on Intel), and OpenWhispr helper."
+components = [
+  "core_packages",
+  "aur_packages",
+  "gpu_drivers",
+  "gpu_helpers",
+  "hyprland_caelestia",
+  "terminals_shells",
+  "themes_appearance",
+  "desktop_apps_configs",
+  "va_wall",
+  "openwhispr_helper",
+  "wallpapers",
+  "system_services",
+]
+upgrade_outdated_packages = true
+skip_bootloader_pkgs = true

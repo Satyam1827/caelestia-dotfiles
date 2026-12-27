@@ -1,0 +1,15 @@
+id = "low-end"
+name = "Low-End / VM"
+description = "Lightweight setup for integrated-GPU PCs and VMs — no va-wall, no NVIDIA extras, no heavy optional downloads."
+components = [
+  "core_packages",
+  "aur_packages",
+  "gpu_drivers",
+  "hyprland_caelestia",
+  "terminals_shells",
+  "themes_appearance",
+  "desktop_apps_configs",
+  "system_services",
+]
+upgrade_outdated_packages = false
+skip_bootloader_pkgs = true
