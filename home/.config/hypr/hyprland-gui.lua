@@ -2,7 +2,23 @@
 
 -- Settings
 hl.config({
+    decoration = {
+        glow = {
+            enabled = false,
+        },
+        rounding = 5,
+        rounding_power = 3.0,
+        wobble = {
+            enabled = false,
+        },
+    },
     general = {
         border_size = 2,
+        gaps_out = 10,
+    },
+    input = {
+        touchpad = {
+            scroll_factor = 0.6,
+        },
     },
 })

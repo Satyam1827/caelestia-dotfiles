@@ -159,6 +159,12 @@ create_bind(vars.kbBrowser, hl.dsp.exec_cmd(vars.browser))
 create_bind(vars.kbEditor, hl.dsp.exec_cmd(vars.editor))
 create_bind(vars.kbFileExplorer, hl.dsp.exec_cmd(vars.fileExplorer))
 create_bind(vars.kbAudioSettings, hl.dsp.exec_cmd(vars.audioSettings))
+local ow_toggle = (os.getenv("HOME") or "") .. "/.local/bin/openwhispr-toggle"
+local ow_file = io.open(ow_toggle, "r")
+if ow_file then
+    ow_file:close()
+    create_bind("CTRL + SUPER + O", hl.dsp.exec_cmd(ow_toggle))
+end
 
 -- Utilities
 create_bind(vars.kbScreenshot, hl.dsp.exec_cmd("caelestia screenshot"), locked)

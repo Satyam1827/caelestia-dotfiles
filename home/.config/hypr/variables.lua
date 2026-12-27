@@ -20,7 +20,7 @@ return {
     gestureFingersMore         = 4,
 
     -- Blur
-    blurEnabled                = true,
+    blurEnabled                = false,
     blurSpecialWs              = false,
     blurPopups                 = true,
     blurInputMethods           = true,
@@ -50,7 +50,7 @@ return {
 
     -- Misc
     volumeStep                 = 10,
-    volumeMax                  = 100,
+    volumeMax                  = 150,
     cursorTheme                = "sweet-cursors",
     cursorSize                 = 24,
     sleepGestureCmd            = "systemctl suspend-then-hibernate",
@@ -107,7 +107,7 @@ return {
 
     -- Special workspaces toggles
     kbSpecialWs                = "SUPER + S",
-    kbSystemMonitorWs          = "CTRL + SHIFT + Escape",
+    kbSystemMonitorWs          = "CTRL + SUPER + SHIFT + B",
     kbMusicWs                  = "SUPER + M",
     kbCommunicationWs          = "SUPER + D",
     kbTodoWs                   = "SUPER + R",

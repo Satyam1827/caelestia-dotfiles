@@ -82,3 +82,8 @@ end
 
 -- HyprMod managed settings
 require("hyprland-gui")
+-- Optional GPU-specific env vars (written by install.sh when needed)
+pcall(require, "hyprland.env-gpu")
+
+-- Optional OpenWhispr keybinds
+pcall(dofile, (os.getenv("HOME") or "") .. "/.config/hypr/openwhispr-binds.lua")
