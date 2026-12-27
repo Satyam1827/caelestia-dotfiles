@@ -1,28 +1,50 @@
 # Caelestia + GNOME dotfiles
 
-Reproducible Arch Linux dotfiles for a dual Hyprland/Caelestia (quickshell) and GNOME setup.
+Reproducible, **hardware-flexible** Arch Linux dotfiles for a dual Hyprland/Caelestia (quickshell) and GNOME setup. Works on **low-end / integrated-GPU-only PCs**, AMD/Intel laptops, VMs, and hybrid Intel + NVIDIA machines without forcing dedicated GPU drivers or configs where they don't belong.
 
 ## What is included
 
-- `packages/pacman.txt`: 198 explicitly installed native packages.
-- `packages/aur.txt`: 21 explicitly installed AUR/foreign packages, including `yay`, `caelestia-shell`, `caelestia-cli`, `ytm-rs-bin` (Aeri), `brave-bin`, `zen-browser-bin`, and themes.
-- `home/`: active configs for Caelestia, Hyprland, fish, foot, fastfetch, btop, micro, Thunar, GTK 3/4, qtengine, uwsm, cava, Zed, fuzzel, waybar/rofi/kitty/alacritty/i3/picom/polybar, starship, autostart, shell dotfiles, `.face` (EXIF metadata stripped), `next-wallpaper` helper, desktop entries, and 10 GNOME user extensions.
-- `gnome/dconf/`: curated GNOME dconf exports for desktop, shell/extensions, mutter, nautilus, settings-daemon (media keys), Console, Extensions, Tweaks, and Software.
-- `assets/backgrounds/`: the one retained unique wallpaper from the earlier duplicate cleanup.
-- `assets/caelestia-state/`: current Caelestia `scheme.json`, `sequences.txt`, and `state.json` for the exact colors/scheme.
-- `install.sh`: clone/restore helper.
+- `packages/`:
+  - `pacman.txt`: 196 GPU-agnostic explicitly installed native packages (adds `glow`, `inxi`, `wtype`; removed legacy `i3-*` and `polybar`).
+  - `gpu-intel.txt`: Intel VA-API / Vulkan packages (`intel-gmmlib`, `intel-media-driver`, `libva-utils`, `mesa-utils`, `vulkan-intel`).
+  - `gpu-amd.txt`: AMD Vulkan / VA-API packages (`libva-utils`, `mesa-utils`, `vulkan-radeon`).
+  - `gpu-nvidia.txt`: NVIDIA open driver + PRIME offload (`nvidia-open`, `nvidia-prime`).
+  - `aur.txt`: 22 AUR packages (adds `mpvpaper`).
+- `home/`: active configs for Caelestia (`shell.json`, `hypr-user.lua`, `hypr-vars.lua`), Hyprland (`variables.lua`, `hyprland.lua`, `hyprland-gui.lua`, `hyprmod/`, `env.lua`, `keybinds.lua`), fish, foot, fastfetch, btop, htop, nvtop, micro, Thunar, GTK 3/4, qtengine, uwsm, cava, Zed, fuzzel, kitty (`remember_window_size no`), Zen browser default MIME associations, starship, autostart, shell dotfiles, EXIF-stripped `.face`, helper scripts (`next-wallpaper`, `pss`, `caelestia-location`, `caelestia-location-update`), systemd user units (`caelestia-location.{service,timer}`), desktop entries, and 10 GNOME user extensions.
+- `assets/gpu/`: hardware-conditional files installed **only** when matching hardware is detected:
+  - `env-hybrid-intel-nvidia.lua` / `env-intel.lua` (written to `~/.config/hypr/hyprland/env-gpu.lua`)
+  - `bin/{btop-gpu,mpvpaper,prime-run}`, `btop-gpu.conf`, `btop-gpu.desktop` (hybrid Intel + NVIDIA only)
+- `assets/va-wall/` & `assets/va-wall-extra/`: vendored source for `va-wall` v0.9.0 (zero external Rust crates, Intel VA-API + VeBox live wallpaper daemon), built into `~/.local/bin/va-wall` on Intel GPUs (or `--with-va-wall`).
+- `assets/openwhispr/` & `assets/udev/99-uinput.rules`: `openwhispr-toggle` helper (auto-detects `~/Downloads/OpenWhispr-*.AppImage`), Hyprland binds (`F8`, `CTRL+SHIFT+SPACE`, `CTRL+SUPER+O`), desktop entries, and icon.
+- `assets/optional-apps/`: `.desktop` templates for `agy` and `opencode` (installed only when their binaries exist).
+- `gnome/dconf/`: curated GNOME dconf exports (`city-rain.png` wallpaper, `blur-my-shell/panel` blur off, Isle preferences preloaded, Console font scale `1.1`, Nautilus maximized).
+- `assets/backgrounds/`: retained unique background asset.
+- `assets/caelestia-state/`: current Caelestia `scheme.json`, `sequences.txt`, and `state.json` matching `symmetry-in-the-stillness.jpg`.
+- `install.sh`: hardware-aware clone/restore helper.
 
-Not included: browser profiles (Brave/Zen), opencode/github-copilot configs, SSH/GPG keys, Evolution/online accounts, Flatpak apps, saved Wi-Fi/Bluetooth networks, GNOME `monitors.xml`, and wallpapers (cloned during install, ~1.5 GB).
+Not included (intentionally excluded): large/external binaries (`OpenWhispr-*.AppImage`, `agy`, `opencode`, `blood-browser`, Isle binaries), browser profiles (Brave/Zen), opencode/github-copilot configs, SSH/GPG keys, Evolution/online accounts, Flatpak apps, saved Wi-Fi/Bluetooth networks, GNOME `monitors.xml`, and wallpapers (cloned during install, ~1.5 GB).
+
+## Hardware Flexibility (Low-End & No-dGPU PCs)
+
+`install.sh` auto-detects your GPU via `/sys/class/drm/*/device/vendor` (falling back to `lspci`):
+
+| Detected / Selected `--gpu-mode` | GPU Packages | Hyprland `env-gpu.lua` | `va-wall` (default) | NVIDIA services & `prime-run`/`btop-gpu`/`mpvpaper` wrapper |
+| --- | --- | --- | --- | --- |
+| `hybrid-intel-nvidia` | `gpu-intel.txt` + `gpu-nvidia.txt` | Intel Vulkan pin + VA-API | Built & enabled | Installed & enabled (`btop` tuned iGPU-only) |
+| `intel` (iGPU-only) | `gpu-intel.txt` | VA-API hints only | Built & enabled | Skipped |
+| `amd` (iGPU/dGPU) | `gpu-amd.txt` | None | Skipped | Skipped |
+| `nvidia` (dGPU-only) | `nvidia-open` | None | Skipped | `nvidia-{suspend,resume,hibernate}.service` only |
+| `none` (VM / low-end / unknown) | None | None | Skipped | Skipped |
+
+You can override detection with `--gpu-mode <mode>`, `--with-va-wall`, or `--skip-va-wall`.
 
 ## Requirements
 
-- Arch Linux with a working network connection and normal user with `sudo`.
-- `git` and `base-devel` are needed to bootstrap `yay` if it is missing; the installer handles this.
-- This repo assumes your user is named `sachi` in paths inside the source files; `install.sh` rewrites those to `$HOME` when restoring GNOME dconf settings and GTK bookmarks.
+- Arch Linux with a working network connection and a normal user with `sudo`.
+- `git` and `base-devel` are needed to bootstrap `yay` if missing; `install.sh` handles this.
+- All hardcoded paths/usernames in repo files use `$HOME`, `os.getenv("HOME")`, `%h`, or `__HOME__`/`__USER__` placeholders rewritten automatically during install.
 
 ## Install
-
-After creating and pushing this repository to a Git remote:
 
 ```bash
 git clone <YOUR_REPO_URL> ~/caelestia-dotfiles
@@ -30,26 +52,26 @@ cd ~/caelestia-dotfiles
 ./install.sh
 ```
 
-For a local test checkout, clone from the path directly. Do not run as root.
+Do not run as root. Useful flags:
 
-### What `install.sh` does
+- `--gpu-mode <auto|none|intel|amd|nvidia|hybrid-intel-nvidia>`
+- `--with-va-wall` / `--skip-va-wall`
+- `--skip-openwhispr`
+- `--enable-location` (enables the GeoClue → Caelestia `weatherLocation` 15-min timer; installed disabled by default)
+- `--with-isle` / `--skip-isle` (default `auto`: enables `isle@zickrian.github.io` only if installed)
+- `--skip-packages`, `--skip-system`, `--skip-dconf`, `--skip-wallpapers`
 
-1. Runs `pacman -Syu`, installs native packages from `packages/pacman.txt`, bootstraps `yay` if needed, and installs `packages/aur.txt`.
-2. Moves any existing destination paths into `~/.dotfiles-backup-<timestamp>` and copies `home/` into `$HOME`.
-3. Rewrites `/home/sachi` paths in GTK bookmarks for the target user.
-4. Clones `https://github.com/mylinuxforwork/wallpaper.git` (`--depth 1`) to `~/backgrounds/wallpaper`, creates `~/Pictures/Wallpapers` symlink, and restores the unique background asset to `~/.local/share/backgrounds/`.
-5. Restores Caelestia scheme state under `~/.local/state/caelestia/`.
-6. Loads the GNOME dconf files (using `dbus-run-session` when run outside a graphical session).
-7. Enables `bluetooth`, `NetworkManager`, `systemd-timesyncd`, and `gdm`; starts the networking/bluetooth/timesyncd services.
+After installation, reboot and log into GNOME or Hyprland (UWSM/Caelestia).
 
-Optional installer flags: `--skip-packages`, `--skip-system`, `--skip-dconf`, `--skip-wallpapers`.
-
-After installation, reboot. Log into GNOME or Hyprland (UWSM/Caelestia). GNOME uses `chromatic-waves.png`; Caelestia's saved scheme matches `Fantasy-Autumn.png`. To select that wallpaper after logging into Hyprland:
+- GNOME wallpaper: `city-rain.png`.
+- Caelestia wallpaper matching the saved theme:
 
 ```bash
-caelestia wallpaper -f ~/backgrounds/wallpaper/Fantasy-Autumn.png
+caelestia wallpaper -f ~/backgrounds/wallpaper/symmetry-in-the-stillness.jpg
 ```
 
-## Hardware notes
-
-Review `packages/pacman.txt` before using this on very different hardware. It is the exact explicit package list from the source machine (Lenovo laptop, Intel + NVIDIA hybrid graphics, GRUB/UEFI setup) and includes items such as `linux`, `grub`, `efibootmgr`, and `os-prober`. On a different bootloader or GPU platform, prune those as needed. Dependencies such as `nvidia-utils` and firmware packages are pulled in automatically by the installed packages.
+- Optional extras:
+  - **OpenWhispr**: place `OpenWhispr-*.AppImage` (`chmod +x`) in `~/Downloads/`, and add your user to `input` (`sudo usermod -aG input "$USER"`) for Wayland paste.
+  - **Isle GNOME extension**: install from <https://github.com/zickrian/isle>; your saved Isle dconf settings are preloaded automatically.
+  - **GeoClue weather location**: run `caelestia-location on` (or `off` / `status`).
+  - **Legacy X11 configs**: `home/.config/i3` and `home/.config/polybar` remain archived in the repo, though `i3-*` and `polybar` packages are no longer installed by default.
