@@ -2,7 +2,20 @@
 
 Reproducible, **hardware-flexible**, **interactive** Arch Linux dotfiles for a dual Hyprland/Caelestia (quickshell) and GNOME setup. Works on **low-end / integrated-GPU-only PCs**, AMD/Intel laptops, VMs, and hybrid Intel + NVIDIA machines without forcing dedicated GPU drivers or missing local paths.
 
-## Quick Start (Interactive Wizard)
+## Quick Start — Rust TUI Installer (`caelestia-setup`, Recommended)
+
+A modular, keyboard-driven Rust TUI installer and configuration manager lives in [`installer/`](installer/README.md) with declarative profiles (`profiles/*.toml`) and component manifests (`manifests/components.toml`). It detects already-installed packages (skipping reinstalls and offering upgrades for outdated ones), tracks SHA-256 config drift, preserves local edits, and supports full backup/rollback.
+
+```bash
+git clone https://github.com/Satyam1827/caelestia-dotfiles.git ~/caelestia-dotfiles
+cd ~/caelestia-dotfiles/installer
+cargo build --release
+./target/release/caelestia-setup
+```
+
+See [`installer/README.md`](installer/README.md) for CLI subcommands (`detect`, `plan`, `install`, `status`, `update`, `rollback`, `verify`), profiles, and troubleshooting.
+
+## Quick Start — Shell Fallback Wizard (`install.sh`)
 
 ```bash
 git clone https://github.com/Satyam1827/caelestia-dotfiles.git ~/caelestia-dotfiles
