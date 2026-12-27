@@ -47,7 +47,9 @@ You can override detection with `--gpu-mode <mode>`, `--with-va-wall`, or `--ski
 ## Install
 
 ```bash
-git clone <YOUR_REPO_URL> ~/caelestia-dotfiles
+git clone https://github.com/Satyam1827/caelestia-dotfiles.git ~/caelestia-dotfiles
+# or over SSH:
+# git clone git@github.com:Satyam1827/caelestia-dotfiles.git ~/caelestia-dotfiles
 cd ~/caelestia-dotfiles
 ./install.sh
 ```
