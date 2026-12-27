@@ -36,6 +36,10 @@ Do not run as root. When launched in a terminal without `-y`/`--yes`, `install.s
 | `--with-va-wall` / `--skip-va-wall` | Force enable/disable building `va-wall` |
 | `--openwhispr-appimage PATH` | Path to `OpenWhispr-*.AppImage` |
 | `--skip-openwhispr` | Skip OpenWhispr helper, keybinds, desktop entries, and udev rule |
+| `--install-openwhispr` | Opt in to downloading the latest `OpenWhispr` AppImage from GitHub Releases |
+| `--add-input-group` | Add current user to the `input` group (for OpenWhispr Wayland paste) |
+| `--install-isle` | Opt in to installing Isle GNOME extension via official `get.sh` |
+| `--install-opencode` | Opt in to installing `opencode` from Arch `extra` via `pacman` |
 | `--browser NAME` | Default browser: `zen`, `brave`, `firefox`, or `keep` |
 | `--enable-location` | Enable GeoClue → Caelestia `weatherLocation` timer (disabled by default) |
 | `--with-isle` / `--skip-isle` | Override Isle GNOME extension state in `dconf` (default: auto) |
@@ -52,7 +56,7 @@ Do not run as root. When launched in a terminal without `-y`/`--yes`, `install.s
   - `gpu-intel.txt`: Intel VA-API / Vulkan packages (`intel-gmmlib`, `intel-media-driver`, `libva-utils`, `mesa-utils`, `vulkan-intel`).
   - `gpu-amd.txt`: AMD Vulkan / VA-API packages (`libva-utils`, `mesa-utils`, `vulkan-radeon`).
   - `gpu-nvidia.txt`: NVIDIA open driver + PRIME offload (`nvidia-open`, `nvidia-prime`).
-  - `aur.txt`: 22 AUR packages (includes `mpvpaper`).
+  - `aur.txt`: 22 AUR packages (includes `mpvpaper`, `freedownloadmanager`).
 - `home/`: active configs for Caelestia, Hyprland, fish, foot, fastfetch, btop, htop, nvtop, micro, Thunar, GTK 3/4, qtengine, uwsm, cava, Zed, fuzzel, kitty, starship, autostart, shell dotfiles, helper scripts (`next-wallpaper`, `pss`, `caelestia-location`, `caelestia-location-update`), systemd user units, desktop entries, and 10 GNOME user extensions.
 - `assets/gpu/`: hardware-conditional files installed **only** when matching hardware is detected (`env-hybrid-intel-nvidia.lua`, `env-intel.lua`, `btop-gpu`, `mpvpaper`, `prime-run`).
 - `assets/va-wall/` & `assets/va-wall-extra/`: vendored source for `va-wall` v0.9.0 (zero external Rust crates, Intel VA-API + VeBox live wallpaper daemon).
