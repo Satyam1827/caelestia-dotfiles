@@ -1,9 +1,19 @@
 #!/bin/bash
 # Power toggle for OpenWhispr: launch if off, quit if running.
 # Dictation while running is F8 (handled by OpenWhispr's own Hyprland bind).
-APP="$(find "$HOME/Downloads" -maxdepth 1 -name "OpenWhispr-*.AppImage" -type f 2>/dev/null | sort -V | tail -n 1)"
+PATH_FILE="$HOME/.config/openwhispr-appimage-path"
+APP=""
+if [ -f "$PATH_FILE" ]; then
+    CUSTOM_APP="$(head -n 1 "$PATH_FILE")"
+    if [ -n "$CUSTOM_APP" ] && [ -x "$CUSTOM_APP" ]; then
+        APP="$CUSTOM_APP"
+    fi
+fi
+if [ -z "$APP" ]; then
+    APP="$(find "$HOME/Downloads" -maxdepth 1 -name "OpenWhispr-*.AppImage" -type f 2>/dev/null | sort -V | tail -n 1)"
+fi
 if [ -z "$APP" ] || [ ! -x "$APP" ]; then
-    notify-send -a OpenWhispr -i open-whispr "OpenWhispr not found" "Place OpenWhispr-*.AppImage (chmod +x) in ~/Downloads/."
+    notify-send -a OpenWhispr -i open-whispr "OpenWhispr not found" "Place OpenWhispr-*.AppImage (chmod +x) in ~/Downloads/ or update ~/.config/openwhispr-appimage-path."
     exit 1
 fi
 LOG="/tmp/opencode/openwhispr-toggle.log"

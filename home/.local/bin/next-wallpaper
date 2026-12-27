@@ -1,9 +1,14 @@
 #!/bin/bash
 
-WALLPAPER_DIR="$HOME/backgrounds/wallpaper"
+WALLPAPER_DIR="${WALLPAPER_DIR:-$HOME/backgrounds/wallpaper}"
 STATE_FILE="$HOME/.cache/current-wallpaper-index"
 
 mkdir -p "$(dirname "$STATE_FILE")"
+
+if [ ! -d "$WALLPAPER_DIR" ]; then
+    echo "next-wallpaper: folder not found: $WALLPAPER_DIR" >&2
+    exit 1
+fi
 
 mapfile -t WALLPAPERS < <(
     find "$WALLPAPER_DIR" -type f \
@@ -11,7 +16,10 @@ mapfile -t WALLPAPERS < <(
     | sort
 )
 
-[ ${#WALLPAPERS[@]} -eq 0 ] && exit 1
+if [ ${#WALLPAPERS[@]} -eq 0 ]; then
+    echo "next-wallpaper: no images found in $WALLPAPER_DIR" >&2
+    exit 1
+fi
 
 if [ -f "$STATE_FILE" ]; then
     INDEX=$(cat "$STATE_FILE")
