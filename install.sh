@@ -3,44 +3,108 @@ set -euo pipefail
 
 REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 WALLPAPER_REPO="https://github.com/mylinuxforwork/wallpaper.git"
-WALLPAPER_DIR="$HOME/backgrounds/wallpaper"
+DEFAULT_STATIC_WALLPAPER_DIR="$HOME/backgrounds/wallpaper"
+DEFAULT_LIVE_WALLPAPER_DIR="$HOME/Videos/Wallpapers"
+FALLBACK_BG_NAME="2026-07-08-21-53-11-wallhaven-q2klwq.jpg"
 
+# Option defaults (populated by CLI flags and/or interactive wizard)
+NON_INTERACTIVE=0
 SKIP_PACKAGES=0
+SKIP_BOOTLOADER_PKGS="auto"  # auto | 0 | 1
 SKIP_SYSTEM=0
 SKIP_DCONF=0
 SKIP_WALLPAPERS=0
+STATIC_WALLPAPER_ACTION="auto" # auto | clone | existing | skip
+WALLPAPER_DIR="$DEFAULT_STATIC_WALLPAPER_DIR"
+LIVE_WALLPAPER_DIR="$DEFAULT_LIVE_WALLPAPER_DIR"
+VA_WALL_OUTPUT=""
 SKIP_OPENWHISPR=0
+OPENWHISPR_APPIMAGE=""
 ENABLE_LOCATION=0
-GPU_MODE="auto"
+GPU_MODE="auto"       # auto | none | intel | amd | nvidia | hybrid-intel-nvidia
 VA_WALL_MODE="auto"   # auto | on | off
 ISLE_MODE="auto"      # auto | on | off
+BROWSER_MODE="auto"   # auto | zen | brave | firefox | keep
+GIT_MODE="skip"       # skip | custom | repo
+GIT_USER_NAME=""
+GIT_USER_EMAIL=""
+FACE_MODE="skip"      # skip | custom | repo
+FACE_PATH=""
+
+# CLI explicitness tracking (so wizard respects explicit flags)
+EXPLICIT_WALLPAPER_DIR=0
+EXPLICIT_LIVE_WALLPAPER_DIR=0
+EXPLICIT_SKIP_WALLPAPERS=0
+EXPLICIT_GPU_MODE=0
+EXPLICIT_VA_WALL_MODE=0
+EXPLICIT_SKIP_OPENWHISPR=0
+EXPLICIT_SKIP_PACKAGES=0
+EXPLICIT_SKIP_DCONF=0
+EXPLICIT_BROWSER=0
+EXPLICIT_GIT_SKIP=0
+EXPLICIT_FACE_SKIP=0
+
+# Colors (enabled only on TTY without NO_COLOR)
+C_RESET="" C_BOLD="" C_DIM="" C_ACCENT="" C_OK="" C_WARN="" C_ERR=""
+setup_colors() {
+    if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+        C_RESET=$'\033[0m'
+        C_BOLD=$'\033[1m'
+        C_DIM=$'\033[2m'
+        C_ACCENT=$'\033[38;5;211m'
+        C_OK=$'\033[32m'
+        C_WARN=$'\033[33m'
+        C_ERR=$'\033[31m'
+    fi
+}
 
 log() {
-    printf '\n==> %s\n' "$*"
+    printf '\n%s==>%s %s%s%s\n' "$C_ACCENT" "$C_RESET" "$C_BOLD" "$*" "$C_RESET"
+}
+
+info() {
+    printf '    %s%s%s\n' "$C_DIM" "$*" "$C_RESET"
 }
 
 warn() {
-    printf 'warning: %s\n' "$*" >&2
+    printf '%swarning:%s %s\n' "$C_WARN" "$C_RESET" "$*" >&2
+}
+
+is_interactive() {
+    [ "$NON_INTERACTIVE" -eq 0 ] && [ -t 0 ] && [ -t 1 ]
 }
 
 usage() {
     cat <<'EOF'
 Usage: ./install.sh [options]
 
+When run in an interactive terminal without -y/--yes, a friendly setup wizard
+walks you through paths and options (press Enter to accept each default).
+
 Options:
-  --gpu-mode MODE    GPU profile: auto (default), none, intel, amd, nvidia,
-                     or hybrid-intel-nvidia
-  --with-va-wall     Force building/installing va-wall (Intel VA-API live wallpaper)
-  --skip-va-wall     Skip building/installing va-wall
-  --skip-openwhispr  Skip OpenWhispr helper script, keybinds, desktop entries, and udev rule
-  --enable-location  Enable GeoClue -> Caelestia weatherLocation timer by default
-  --with-isle        Keep Isle GNOME extension enabled in dconf even if not yet installed
-  --skip-isle        Disable Isle GNOME extension in dconf
-  --skip-packages    Skip pacman/AUR package installation
-  --skip-system      Skip enabling system services and installing udev rules
-  --skip-dconf       Skip GNOME dconf import
-  --skip-wallpapers  Skip cloning the wallpaper repository
-  -h, --help         Show this help
+  -y, --yes                  Non-interactive mode using detected defaults + flags
+  --gpu-mode MODE            GPU profile: auto (default), none, intel, amd,
+                             nvidia, or hybrid-intel-nvidia
+  --wallpaper-dir PATH       Use an existing static wallpaper folder (skips 1.5 GB clone)
+  --skip-wallpapers          Skip cloning the static wallpaper repository
+  --live-wallpaper-dir PATH  Folder for va-wall live video wallpapers
+                             (default: ~/Videos/Wallpapers)
+  --va-wall-output NAME      Target monitor output for va-wall (e.g. eDP-1, HDMI-A-1)
+  --with-va-wall             Force building/installing va-wall (Intel VA-API)
+  --skip-va-wall             Skip building/installing va-wall
+  --openwhispr-appimage PATH Path to OpenWhispr-*.AppImage
+  --skip-openwhispr          Skip OpenWhispr helper, keybinds, desktop entries, udev rule
+  --browser NAME             Default browser: zen, brave, firefox, or keep
+  --enable-location          Enable GeoClue -> Caelestia weatherLocation timer
+  --with-isle                Keep Isle GNOME extension enabled in dconf
+  --skip-isle                Disable Isle GNOME extension in dconf
+  --skip-git-config          Leave existing ~/.gitconfig untouched (default)
+  --skip-face                Leave existing ~/.face untouched (default)
+  --skip-packages            Skip pacman/AUR package installation
+  --skip-bootloader-pkgs     Exclude linux, grub, efibootmgr, os-prober when installing
+  --skip-system              Skip enabling system services and udev rules
+  --skip-dconf               Skip GNOME dconf import
+  -h, --help                 Show this help
 
 Run as a normal user, not root. Existing destination paths are moved to
 ~/.dotfiles-backup-<timestamp> before being replaced.
@@ -49,24 +113,51 @@ EOF
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        -y|--yes) NON_INTERACTIVE=1 ;;
         --gpu-mode)
             [ "$#" -ge 2 ] || { echo "--gpu-mode requires a value" >&2; exit 1; }
-            GPU_MODE="$2"
-            shift
-            ;;
+            GPU_MODE="$2"; EXPLICIT_GPU_MODE=1; shift ;;
         --gpu-mode=*)
-            GPU_MODE="${1#*=}"
-            ;;
-        --with-va-wall) VA_WALL_MODE="on" ;;
-        --skip-va-wall) VA_WALL_MODE="off" ;;
-        --skip-openwhispr) SKIP_OPENWHISPR=1 ;;
+            GPU_MODE="${1#*=}"; EXPLICIT_GPU_MODE=1 ;;
+        --wallpaper-dir)
+            [ "$#" -ge 2 ] || { echo "--wallpaper-dir requires a value" >&2; exit 1; }
+            WALLPAPER_DIR="$2"; STATIC_WALLPAPER_ACTION="existing"; EXPLICIT_WALLPAPER_DIR=1; shift ;;
+        --wallpaper-dir=*)
+            WALLPAPER_DIR="${1#*=}"; STATIC_WALLPAPER_ACTION="existing"; EXPLICIT_WALLPAPER_DIR=1 ;;
+        --live-wallpaper-dir)
+            [ "$#" -ge 2 ] || { echo "--live-wallpaper-dir requires a value" >&2; exit 1; }
+            LIVE_WALLPAPER_DIR="$2"; EXPLICIT_LIVE_WALLPAPER_DIR=1; shift ;;
+        --live-wallpaper-dir=*)
+            LIVE_WALLPAPER_DIR="${1#*=}"; EXPLICIT_LIVE_WALLPAPER_DIR=1 ;;
+        --va-wall-output)
+            [ "$#" -ge 2 ] || { echo "--va-wall-output requires a value" >&2; exit 1; }
+            VA_WALL_OUTPUT="$2"; shift ;;
+        --va-wall-output=*)
+            VA_WALL_OUTPUT="${1#*=}" ;;
+        --openwhispr-appimage)
+            [ "$#" -ge 2 ] || { echo "--openwhispr-appimage requires a value" >&2; exit 1; }
+            OPENWHISPR_APPIMAGE="$2"; shift ;;
+        --openwhispr-appimage=*)
+            OPENWHISPR_APPIMAGE="${1#*=}" ;;
+        --browser)
+            [ "$#" -ge 2 ] || { echo "--browser requires a value" >&2; exit 1; }
+            BROWSER_MODE="$2"; EXPLICIT_BROWSER=1; shift ;;
+        --browser=*)
+            BROWSER_MODE="${1#*=}"; EXPLICIT_BROWSER=1 ;;
+        --with-va-wall) VA_WALL_MODE="on"; EXPLICIT_VA_WALL_MODE=1 ;;
+        --skip-va-wall) VA_WALL_MODE="off"; EXPLICIT_VA_WALL_MODE=1 ;;
+        --skip-openwhispr) SKIP_OPENWHISPR=1; EXPLICIT_SKIP_OPENWHISPR=1 ;;
         --enable-location) ENABLE_LOCATION=1 ;;
         --with-isle) ISLE_MODE="on" ;;
         --skip-isle) ISLE_MODE="off" ;;
-        --skip-packages) SKIP_PACKAGES=1 ;;
+        --skip-git-config) GIT_MODE="skip"; EXPLICIT_GIT_SKIP=1 ;;
+        --skip-face) FACE_MODE="skip"; EXPLICIT_FACE_SKIP=1 ;;
+        --skip-packages) SKIP_PACKAGES=1; EXPLICIT_SKIP_PACKAGES=1 ;;
+        --skip-bootloader-pkgs) SKIP_BOOTLOADER_PKGS=1 ;;
         --skip-system) SKIP_SYSTEM=1 ;;
-        --skip-dconf) SKIP_DCONF=1 ;;
-        --skip-wallpapers) SKIP_WALLPAPERS=1 ;;
+        --skip-dconf) SKIP_DCONF=1; EXPLICIT_SKIP_DCONF=1 ;;
+        --skip-wallpapers)
+            SKIP_WALLPAPERS=1; STATIC_WALLPAPER_ACTION="skip"; EXPLICIT_SKIP_WALLPAPERS=1 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
@@ -76,6 +167,11 @@ done
 case "$GPU_MODE" in
     auto|none|intel|amd|nvidia|hybrid-intel-nvidia) ;;
     *) echo "Invalid --gpu-mode: $GPU_MODE" >&2; usage >&2; exit 1 ;;
+esac
+
+case "$BROWSER_MODE" in
+    auto|zen|brave|firefox|keep) ;;
+    *) echo "Invalid --browser: $BROWSER_MODE (expected zen, brave, firefox, or keep)" >&2; exit 1 ;;
 esac
 
 if [ "$(id -u)" -eq 0 ]; then
@@ -88,12 +184,42 @@ if [ ! -f /etc/arch-release ]; then
     exit 1
 fi
 
-if [ "$SKIP_PACKAGES" -eq 0 ] || [ "$SKIP_SYSTEM" -eq 0 ]; then
-    if ! command -v sudo >/dev/null 2>&1; then
-        echo "sudo is required for package installation and service setup." >&2
-        exit 1
-    fi
-fi
+setup_colors
+
+expand_path() {
+    local p="$1"
+    # Strip trailing slash unless path is "/"
+    while [ "${#p}" -gt 1 ] && [ "${p%/}" != "$p" ]; do
+        p="${p%/}"
+    done
+    case "$p" in
+        "~") printf '%s\n' "$HOME" ;;
+        "~/"*) printf '%s/%s\n' "$HOME" "${p#~/}" ;;
+        *) printf '%s\n' "$p" ;;
+    esac
+}
+
+WALLPAPER_DIR="$(expand_path "$WALLPAPER_DIR")"
+LIVE_WALLPAPER_DIR="$(expand_path "$LIVE_WALLPAPER_DIR")"
+[ -n "$OPENWHISPR_APPIMAGE" ] && OPENWHISPR_APPIMAGE="$(expand_path "$OPENWHISPR_APPIMAGE")"
+
+count_images() {
+    local d="$1"
+    [ -d "$d" ] || { echo 0; return 0; }
+    find "$d" -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) 2>/dev/null | wc -l
+}
+
+count_videos() {
+    local d="$1"
+    [ -d "$d" ] || { echo 0; return 0; }
+    find "$d" -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm' -o -iname '*.mov' -o -iname '*.avi' \) 2>/dev/null | wc -l
+}
+
+first_image_in() {
+    local d="$1"
+    [ -d "$d" ] || return 0
+    find "$d" -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) 2>/dev/null | sort | head -n 1 || true
+}
 
 detect_gpu_mode() {
     local has_intel=0 has_amd=0 has_nvidia=0
@@ -132,8 +258,163 @@ detect_gpu_mode() {
     fi
 }
 
-if [ "$GPU_MODE" = "auto" ]; then
-    GPU_MODE="$(detect_gpu_mode)"
+detect_all_outputs() {
+    local list=""
+    if command -v hyprctl >/dev/null 2>&1; then
+        list="$(hyprctl monitors -j 2>/dev/null | python3 -c "
+import json, sys
+try:
+    for m in json.load(sys.stdin):
+        print(m['name'])
+except Exception:
+    pass
+" || true)"
+    fi
+    if [ -z "$list" ]; then
+        local status_file
+        for status_file in /sys/class/drm/card*-*/status; do
+            [ -r "$status_file" ] || continue
+            if [ "$(cat "$status_file" 2>/dev/null || true)" = "connected" ]; then
+                basename "$(dirname "$status_file")" | sed -E 's/^card[0-9]+-//'
+            fi
+        done | sort -u
+    else
+        printf '%s\n' "$list"
+    fi
+}
+
+detect_primary_output() {
+    local first
+    first="$(detect_all_outputs | head -n 1 || true)"
+    echo "${first:-eDP-1}"
+}
+
+detect_openwhispr_appimage() {
+    find "$HOME/Downloads" -maxdepth 1 -name 'OpenWhispr-*.AppImage' -type f 2>/dev/null | sort -V | tail -n 1 || true
+}
+
+# --- Pure-Bash Interactive Prompt Helpers (Readline Tab-completion) ---
+
+prompt_yes_no() {
+    local question="$1"
+    local default="${2:-y}"
+    local hint="[Y/n]"
+    [ "$default" = "n" ] && hint="[y/N]"
+    local reply=""
+    while true; do
+        printf '%s?%s %s %s%s%s ' "$C_ACCENT" "$C_RESET" "$question" "$C_DIM" "$hint" "$C_RESET"
+        IFS= read -r reply || { reply=""; }
+        reply="${reply:-$default}"
+        case "${reply,,}" in
+            y|yes) return 0 ;;
+            n|no) return 1 ;;
+            *) printf '  %sPlease answer y or n.%s\n' "$C_WARN" "$C_RESET" ;;
+        esac
+    done
+}
+
+# Sets global CHOICE_INDEX (1-based)
+prompt_choice() {
+    local question="$1"
+    local default_idx="$2"
+    shift 2
+    local options=("$@")
+    local count="${#options[@]}"
+    printf '\n%s?%s %s%s%s\n' "$C_ACCENT" "$C_RESET" "$C_BOLD" "$question" "$C_RESET"
+    local i
+    for ((i = 0; i < count; i++)); do
+        local num=$((i + 1))
+        if [ "$num" -eq "$default_idx" ]; then
+            printf '  %s[%d]%s %s %s(default)%s\n' "$C_OK" "$num" "$C_RESET" "${options[$i]}" "$C_DIM" "$C_RESET"
+        else
+            printf '  %s[%d]%s %s\n' "$C_DIM" "$num" "$C_RESET" "${options[$i]}"
+        fi
+    done
+    local reply=""
+    while true; do
+        printf '  %sSelect [1-%d, Enter=%d]:%s ' "$C_DIM" "$count" "$default_idx" "$C_RESET"
+        IFS= read -r reply || { reply=""; }
+        reply="${reply:-$default_idx}"
+        if [[ "$reply" =~ ^[0-9]+$ ]] && [ "$reply" -ge 1 ] && [ "$reply" -le "$count" ]; then
+            CHOICE_INDEX="$reply"
+            return 0
+        fi
+        printf '  %sEnter a number between 1 and %d.%s\n' "$C_WARN" "$count" "$C_RESET"
+    done
+}
+
+# Sets global PROMPTED_PATH
+prompt_path() {
+    local label="$1"
+    local default_val="$2"
+    local kind="$3"         # dir | file
+    local media_hint="${4:-}" # images | videos | ""
+    local allow_create="${5:-no}"
+    local input=""
+    while true; do
+        printf '  %s%s%s %s(Tab completes paths)%s\n' "$C_BOLD" "$label" "$C_RESET" "$C_DIM" "$C_RESET"
+        IFS= read -e -i "$default_val" -p "  > " input || { input="$default_val"; }
+        input="$(expand_path "${input:-$default_val}")"
+        if [ "$kind" = "dir" ]; then
+            if [ -d "$input" ]; then
+                if [ "$media_hint" = "images" ]; then
+                    local n
+                    n="$(count_images "$input")"
+                    printf '  %sFound %s image(s) in %s%s\n' "$([ "$n" -gt 0 ] && echo "$C_OK" || echo "$C_WARN")" "$n" "$input" "$C_RESET"
+                    if [ "$n" -eq 0 ] && ! prompt_yes_no "No images found there. Use this folder anyway?" "n"; then
+                        continue
+                    fi
+                elif [ "$media_hint" = "videos" ]; then
+                    local n
+                    n="$(count_videos "$input")"
+                    printf '  %sFound %s video(s) in %s%s\n' "$([ "$n" -gt 0 ] && echo "$C_OK" || echo "$C_WARN")" "$n" "$input" "$C_RESET"
+                fi
+                PROMPTED_PATH="$input"
+                return 0
+            elif [ "$allow_create" = "yes" ]; then
+                if prompt_yes_no "Folder '$input' does not exist. Create it?" "y"; then
+                    PROMPTED_PATH="$input"
+                    return 0
+                fi
+            else
+                printf '  %sFolder not found: %s%s\n' "$C_WARN" "$input" "$C_RESET"
+            fi
+        else
+            if [ -f "$input" ]; then
+                PROMPTED_PATH="$input"
+                return 0
+            else
+                printf '  %sFile not found: %s%s\n' "$C_WARN" "$input" "$C_RESET"
+            fi
+        fi
+    done
+}
+
+# Resolve auto-detected defaults before wizard / install
+DETECTED_GPU="$(detect_gpu_mode)"
+[ "$GPU_MODE" = "auto" ] && GPU_MODE="$DETECTED_GPU"
+
+DETECTED_OUTPUTS=()
+mapfile -t DETECTED_OUTPUTS < <(detect_all_outputs)
+[ -z "$VA_WALL_OUTPUT" ] && VA_WALL_OUTPUT="${DETECTED_OUTPUTS[0]:-eDP-1}"
+
+DETECTED_APPIMAGE="$(detect_openwhispr_appimage)"
+[ -z "$OPENWHISPR_APPIMAGE" ] && OPENWHISPR_APPIMAGE="$DETECTED_APPIMAGE"
+
+if [ "$SKIP_BOOTLOADER_PKGS" = "auto" ]; then
+    if [ -d /boot/grub ]; then
+        SKIP_BOOTLOADER_PKGS=0
+    else
+        SKIP_BOOTLOADER_PKGS=1
+    fi
+fi
+
+if [ "$STATIC_WALLPAPER_ACTION" = "auto" ]; then
+    if [ -d "$WALLPAPER_DIR" ] && [ "$(count_images "$WALLPAPER_DIR")" -gt 0 ]; then
+        STATIC_WALLPAPER_ACTION="existing"
+    else
+        STATIC_WALLPAPER_ACTION="clone"
+    fi
 fi
 
 if [ "$VA_WALL_MODE" = "auto" ]; then
@@ -143,7 +424,259 @@ if [ "$VA_WALL_MODE" = "auto" ]; then
     esac
 fi
 
-log "Hardware profile: GPU_MODE=$GPU_MODE | va-wall=$VA_WALL_MODE | openwhispr=$([ "$SKIP_OPENWHISPR" -eq 0 ] && echo on || echo off) | location-timer=$([ "$ENABLE_LOCATION" -eq 1 ] && echo enabled || echo disabled)"
+if [ "$BROWSER_MODE" = "auto" ]; then
+    if [ -f "$HOME/.config/mimeapps.list" ]; then
+        BROWSER_MODE="keep"
+    else
+        BROWSER_MODE="zen"
+    fi
+fi
+
+run_wizard() {
+    local img_count
+    img_count="$(count_images "$DEFAULT_STATIC_WALLPAPER_DIR")"
+    printf '\n%s╔══════════════════════════════════════════════════════════════╗%s\n' "$C_ACCENT" "$C_RESET"
+    printf '%s║%s  %sCaelestia + GNOME Arch Dotfiles — Setup Wizard%s              %s║%s\n' "$C_ACCENT" "$C_RESET" "$C_BOLD" "$C_RESET" "$C_ACCENT" "$C_RESET"
+    printf '%s╚══════════════════════════════════════════════════════════════╝%s\n' "$C_ACCENT" "$C_RESET"
+    printf '  User / Home:       %s (%s)\n' "$USER" "$HOME"
+    printf '  Detected GPU:      %s\n' "$DETECTED_GPU"
+    printf '  Detected displays: %s\n' "${DETECTED_OUTPUTS[*]:-none detected (will use eDP-1)}"
+    printf '  Existing walls:    %s (%s image(s))\n' "$DEFAULT_STATIC_WALLPAPER_DIR" "$img_count"
+    printf '  GRUB detected:     %s\n' "$([ -d /boot/grub ] && echo yes || echo 'no (will offer to skip grub/linux packages)')"
+    printf '  OpenWhispr found:  %s\n' "${DETECTED_APPIMAGE:-not found in ~/Downloads}"
+    printf '  FDM installed:     %s\n' "$([ -x /opt/freedownloadmanager/fdm ] && echo yes || echo 'no (autostart will be skipped)')"
+
+    prompt_choice "Choose setup mode" 1 \
+        "Express (smart defaults + choose wallpaper folder)" \
+        "Custom (configure GPU, live wallpapers, browser, git, avatar, extras)"
+    local custom=0
+    [ "$CHOICE_INDEX" -eq 2 ] && custom=1
+
+    # Step 1: Static wallpapers (always asked unless explicitly set via CLI)
+    if [ "$EXPLICIT_WALLPAPER_DIR" -eq 0 ] && [ "$EXPLICIT_SKIP_WALLPAPERS" -eq 0 ]; then
+        if [ "$img_count" -gt 0 ]; then
+            prompt_choice "Static wallpapers" 1 \
+                "Keep existing folder: $DEFAULT_STATIC_WALLPAPER_DIR ($img_count images)" \
+                "Use a different local wallpaper folder" \
+                "Skip static wallpapers for now (keeps single fallback image)"
+            case "$CHOICE_INDEX" in
+                1) STATIC_WALLPAPER_ACTION="existing"; WALLPAPER_DIR="$DEFAULT_STATIC_WALLPAPER_DIR"; SKIP_WALLPAPERS=0 ;;
+                2) STATIC_WALLPAPER_ACTION="existing"; prompt_path "Path to your static wallpaper folder:" "$HOME/Pictures" "dir" "images" "no"; WALLPAPER_DIR="$PROMPTED_PATH"; SKIP_WALLPAPERS=0 ;;
+                3) STATIC_WALLPAPER_ACTION="skip"; SKIP_WALLPAPERS=1 ;;
+            esac
+        else
+            prompt_choice "Static wallpapers (no wallpaper pack found yet)" 1 \
+                "Download recommended pack (~1.5 GB, mylinuxforwork/wallpaper)" \
+                "Use my own existing local wallpaper folder" \
+                "Skip for now (keeps single bundled fallback image)"
+            case "$CHOICE_INDEX" in
+                1) STATIC_WALLPAPER_ACTION="clone"; WALLPAPER_DIR="$DEFAULT_STATIC_WALLPAPER_DIR"; SKIP_WALLPAPERS=0 ;;
+                2) STATIC_WALLPAPER_ACTION="existing"; prompt_path "Path to your static wallpaper folder:" "$HOME/Pictures" "dir" "images" "no"; WALLPAPER_DIR="$PROMPTED_PATH"; SKIP_WALLPAPERS=0 ;;
+                3) STATIC_WALLPAPER_ACTION="skip"; SKIP_WALLPAPERS=1 ;;
+            esac
+        fi
+    fi
+
+    if [ "$custom" -eq 1 ]; then
+        # Step 2: GPU profile
+        if [ "$EXPLICIT_GPU_MODE" -eq 0 ]; then
+            local gpu_opts=("hybrid-intel-nvidia" "intel" "amd" "nvidia" "none")
+            local gpu_default=1 i
+            for ((i = 0; i < ${#gpu_opts[@]}; i++)); do
+                [ "${gpu_opts[$i]}" = "$GPU_MODE" ] && gpu_default=$((i + 1))
+            done
+            prompt_choice "GPU profile (low-end / no dGPU = intel, amd, or none)" "$gpu_default" \
+                "hybrid-intel-nvidia (Intel iGPU + NVIDIA dGPU laptop)" \
+                "intel (Intel iGPU only — low power, no dGPU)" \
+                "amd (AMD iGPU/dGPU)" \
+                "nvidia (NVIDIA desktop dGPU only)" \
+                "none (VM / software rendering / skip GPU drivers)"
+            GPU_MODE="${gpu_opts[$((CHOICE_INDEX - 1))]}"
+            if [ "$EXPLICIT_VA_WALL_MODE" -eq 0 ]; then
+                case "$GPU_MODE" in
+                    intel|hybrid-intel-nvidia) VA_WALL_MODE="on" ;;
+                    *) VA_WALL_MODE="off" ;;
+                esac
+            fi
+        fi
+
+        # Step 3: Live video wallpapers (va-wall)
+        if [ "$EXPLICIT_VA_WALL_MODE" -eq 0 ]; then
+            local vw_def="n"
+            [ "$VA_WALL_MODE" = "on" ] && vw_def="y"
+            if prompt_yes_no "Build & enable va-wall live video wallpapers (best on Intel VA-API)?" "$vw_def"; then
+                VA_WALL_MODE="on"
+            else
+                VA_WALL_MODE="off"
+            fi
+        fi
+
+        if [ "$VA_WALL_MODE" = "on" ] && [ "$EXPLICIT_LIVE_WALLPAPER_DIR" -eq 0 ]; then
+            prompt_path "Folder for live video wallpapers (.mp4/.mkv/.webm):" "$LIVE_WALLPAPER_DIR" "dir" "videos" "yes"
+            LIVE_WALLPAPER_DIR="$PROMPTED_PATH"
+        fi
+
+        if [ "$VA_WALL_MODE" = "on" ] && [ "${#DETECTED_OUTPUTS[@]}" -gt 1 ]; then
+            prompt_choice "Target monitor for va-wall live wallpapers" 1 "${DETECTED_OUTPUTS[@]}"
+            VA_WALL_OUTPUT="${DETECTED_OUTPUTS[$((CHOICE_INDEX - 1))]}"
+        fi
+
+        # Step 4: Packages & bootloader safety
+        if [ "$EXPLICIT_SKIP_PACKAGES" -eq 0 ]; then
+            if prompt_yes_no "Run pacman -Syu and install packages (~200 native + 22 AUR)?" "y"; then
+                SKIP_PACKAGES=0
+                local bl_def="n"
+                [ "$SKIP_BOOTLOADER_PKGS" -eq 1 ] && bl_def="y"
+                if prompt_yes_no "Skip kernel/bootloader packages (linux, grub, efibootmgr, os-prober)?" "$bl_def"; then
+                    SKIP_BOOTLOADER_PKGS=1
+                else
+                    SKIP_BOOTLOADER_PKGS=0
+                fi
+            else
+                SKIP_PACKAGES=1
+            fi
+        fi
+
+        # Step 5: OpenWhispr voice dictation
+        if [ "$EXPLICIT_SKIP_OPENWHISPR" -eq 0 ]; then
+            if prompt_yes_no "Install OpenWhispr voice-dictation helper & keybinds (AppImage not bundled)?" "y"; then
+                SKIP_OPENWHISPR=0
+                if [ -n "$DETECTED_APPIMAGE" ]; then
+                    if prompt_yes_no "Use detected AppImage ($DETECTED_APPIMAGE)?" "y"; then
+                        OPENWHISPR_APPIMAGE="$DETECTED_APPIMAGE"
+                    else
+                        prompt_path "Path to OpenWhispr AppImage:" "$DETECTED_APPIMAGE" "file" "" "no"
+                        OPENWHISPR_APPIMAGE="$PROMPTED_PATH"
+                    fi
+                elif prompt_yes_no "Do you already have an OpenWhispr AppImage somewhere on this PC?" "n"; then
+                    prompt_path "Path to OpenWhispr AppImage:" "$HOME/Downloads" "file" "" "no"
+                    OPENWHISPR_APPIMAGE="$PROMPTED_PATH"
+                fi
+            else
+                SKIP_OPENWHISPR=1
+            fi
+        fi
+
+        # Step 6: Default browser
+        if [ "$EXPLICIT_BROWSER" -eq 0 ]; then
+            local b_def=1
+            [ "$BROWSER_MODE" = "keep" ] && b_def=4
+            [ "$BROWSER_MODE" = "brave" ] && b_def=2
+            [ "$BROWSER_MODE" = "firefox" ] && b_def=3
+            prompt_choice "Default web browser (mimeapps.list)" "$b_def" \
+                "Zen Browser (zen.desktop)" \
+                "Brave (brave-browser.desktop)" \
+                "Firefox (firefox.desktop)" \
+                "Keep existing browser defaults"
+            case "$CHOICE_INDEX" in
+                1) BROWSER_MODE="zen" ;;
+                2) BROWSER_MODE="brave" ;;
+                3) BROWSER_MODE="firefox" ;;
+                4) BROWSER_MODE="keep" ;;
+            esac
+        fi
+
+        # Step 7: GNOME dconf & Isle
+        if [ "$EXPLICIT_SKIP_DCONF" -eq 0 ]; then
+            if prompt_yes_no "Apply GNOME desktop settings (dconf)?" "y"; then
+                SKIP_DCONF=0
+            else
+                SKIP_DCONF=1
+            fi
+        fi
+
+        # Step 8: Weather location timer
+        if prompt_yes_no "Enable GeoClue auto weather location timer for Caelestia?" "n"; then
+            ENABLE_LOCATION=1
+        else
+            ENABLE_LOCATION=0
+        fi
+
+        # Step 9: Personal .gitconfig
+        if [ "$EXPLICIT_GIT_SKIP" -eq 0 ]; then
+            prompt_choice "Git identity (~/.gitconfig)" 1 \
+                "Keep existing ~/.gitconfig / skip (recommended)" \
+                "Enter my Git name and email" \
+                "Copy repo's ~/.gitconfig"
+            case "$CHOICE_INDEX" in
+                1) GIT_MODE="skip" ;;
+                2)
+                    GIT_MODE="custom"
+                    IFS= read -r -p "  Git user.name:  " GIT_USER_NAME || true
+                    IFS= read -r -p "  Git user.email: " GIT_USER_EMAIL || true
+                    if [ -z "$GIT_USER_NAME" ] || [ -z "$GIT_USER_EMAIL" ]; then
+                        warn "blank name or email; keeping existing ~/.gitconfig"
+                        GIT_MODE="skip"
+                    fi
+                    ;;
+                3) GIT_MODE="repo" ;;
+            esac
+        fi
+
+        # Step 10: Personal avatar (.face)
+        if [ "$EXPLICIT_FACE_SKIP" -eq 0 ]; then
+            prompt_choice "Profile avatar (~/.face)" 1 \
+                "Keep existing ~/.face / skip (recommended)" \
+                "Pick my own image file" \
+                "Copy repo's avatar image"
+            case "$CHOICE_INDEX" in
+                1) FACE_MODE="skip" ;;
+                2)
+                    FACE_MODE="custom"
+                    prompt_path "Path to your avatar image (.png/.jpg):" "$HOME/Pictures" "file" "" "no"
+                    FACE_PATH="$PROMPTED_PATH"
+                    ;;
+                3) FACE_MODE="repo" ;;
+            esac
+        fi
+    else
+        # Express mode: if va-wall is on, still let user notice its video folder cleanly
+        if [ "$VA_WALL_MODE" = "on" ] && [ "$EXPLICIT_LIVE_WALLPAPER_DIR" -eq 0 ] && [ ! -d "$LIVE_WALLPAPER_DIR" ]; then
+            LIVE_WALLPAPER_DIR="$DEFAULT_LIVE_WALLPAPER_DIR"
+        fi
+    fi
+
+    # Final pre-flight summary before making ANY changes
+    printf '\n%s┌──────────────────────────────────────────────────────────────┐%s\n' "$C_ACCENT" "$C_RESET"
+    printf '%s│%s  %sInstallation Summary%s                                        %s│%s\n' "$C_ACCENT" "$C_RESET" "$C_BOLD" "$C_RESET" "$C_ACCENT" "$C_RESET"
+    printf '%s└──────────────────────────────────────────────────────────────┘%s\n' "$C_ACCENT" "$C_RESET"
+    printf '  GPU profile:        %s\n' "$GPU_MODE"
+    printf '  Packages:           %s\n' "$([ "$SKIP_PACKAGES" -eq 0 ] && echo "install (skip grub/linux pkgs: $([ "$SKIP_BOOTLOADER_PKGS" -eq 1 ] && echo yes || echo no))" || echo skipped)"
+    printf '  Static wallpapers:  %s' "$STATIC_WALLPAPER_ACTION"
+    [ "$STATIC_WALLPAPER_ACTION" != "skip" ] && printf ' -> %s' "$WALLPAPER_DIR"
+    printf '\n'
+    printf '  va-wall (video):    %s' "$VA_WALL_MODE"
+    [ "$VA_WALL_MODE" = "on" ] && printf ' -> %s (output: %s)' "$LIVE_WALLPAPER_DIR" "$VA_WALL_OUTPUT"
+    printf '\n'
+    printf '  OpenWhispr helper:  %s' "$([ "$SKIP_OPENWHISPR" -eq 0 ] && echo on || echo skipped)"
+    [ "$SKIP_OPENWHISPR" -eq 0 ] && [ -n "$OPENWHISPR_APPIMAGE" ] && printf ' (%s)' "$OPENWHISPR_APPIMAGE"
+    printf '\n'
+    printf '  Default browser:    %s\n' "$BROWSER_MODE"
+    printf '  GNOME dconf:        %s\n' "$([ "$SKIP_DCONF" -eq 0 ] && echo apply || echo skipped)"
+    printf '  Weather location:   %s\n' "$([ "$ENABLE_LOCATION" -eq 1 ] && echo enabled || echo 'disabled (run: caelestia-location on)')"
+    printf '  Git identity:       %s\n' "$GIT_MODE"
+    printf '  Avatar (~/.face):   %s\n' "$FACE_MODE"
+    printf '  System services:    %s\n' "$([ "$SKIP_SYSTEM" -eq 0 ] && echo enable || echo skipped)"
+    printf '  %sReplaced files are backed up to ~/.dotfiles-backup-<timestamp>%s\n\n' "$C_DIM" "$C_RESET"
+
+    if ! prompt_yes_no "Proceed with installation?" "y"; then
+        echo "Cancelled. No changes were made."
+        exit 0
+    fi
+}
+
+if is_interactive; then
+    run_wizard
+fi
+
+if [ "$SKIP_PACKAGES" -eq 0 ] || [ "$SKIP_SYSTEM" -eq 0 ]; then
+    if ! command -v sudo >/dev/null 2>&1; then
+        echo "sudo is required for package installation and service setup." >&2
+        exit 1
+    fi
+fi
+
+log "Applying profile: GPU_MODE=$GPU_MODE | va-wall=$VA_WALL_MODE | static-walls=$STATIC_WALLPAPER_ACTION | openwhispr=$([ "$SKIP_OPENWHISPR" -eq 0 ] && echo on || echo off)"
 
 BACKUP_DIR=""
 
@@ -181,7 +714,12 @@ install_template_file() {
     local mode="${3:-644}"
     backup_path "$rel"
     mkdir -p "$(dirname "$HOME/$rel")"
-    sed -e "s|__HOME__|$HOME|g" -e "s|__USER__|$USER|g" "$src" > "$HOME/$rel"
+    python3 - "$src" "$HOME/$rel" "$HOME" "$USER" <<'PY'
+import sys
+from pathlib import Path
+src, dst, home, user = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+dst.write_text(src.read_text().replace("__HOME__", home).replace("__USER__", user))
+PY
     chmod "$mode" "$HOME/$rel"
 }
 
@@ -199,36 +737,88 @@ disable_user_unit() {
     rm -f "$HOME/.config/systemd/user/${target}.wants/$unit"
 }
 
-detect_primary_output() {
-    local out=""
-    if command -v hyprctl >/dev/null 2>&1; then
-        out="$(hyprctl monitors -j 2>/dev/null | python3 -c "
-import json, sys
-try:
-    mons = json.load(sys.stdin)
-    print(mons[0]['name'] if mons else '')
-except Exception:
-    pass
-" || true)"
+resolve_gnome_wallpaper() {
+    local candidate="$WALLPAPER_DIR/city-rain.png"
+    if [ "$STATIC_WALLPAPER_ACTION" != "skip" ] && [ -f "$candidate" ]; then
+        echo "$candidate"
+        return 0
     fi
-    if [ -z "$out" ]; then
-        local status_file
-        for status_file in /sys/class/drm/card*-*/status; do
-            [ -r "$status_file" ] || continue
-            if [ "$(cat "$status_file" 2>/dev/null || true)" = "connected" ]; then
-                out="$(basename "$(dirname "$status_file")" | sed -E 's/^card[0-9]+-//')"
-                break
-            fi
-        done
+    if [ "$STATIC_WALLPAPER_ACTION" != "skip" ] && [ -d "$WALLPAPER_DIR" ]; then
+        local first
+        first="$(first_image_in "$WALLPAPER_DIR")"
+        if [ -n "$first" ]; then
+            echo "$first"
+            return 0
+        fi
     fi
-    echo "${out:-eDP-1}"
+    echo "$HOME/.local/share/backgrounds/$FALLBACK_BG_NAME"
+}
+
+resolve_caelestia_wallpaper() {
+    local candidate="$WALLPAPER_DIR/symmetry-in-the-stillness.jpg"
+    if [ "$STATIC_WALLPAPER_ACTION" != "skip" ] && [ -f "$candidate" ]; then
+        echo "$candidate"
+        return 0
+    fi
+    if [ "$STATIC_WALLPAPER_ACTION" != "skip" ] && [ -d "$WALLPAPER_DIR" ]; then
+        local first
+        first="$(first_image_in "$WALLPAPER_DIR")"
+        if [ -n "$first" ]; then
+            echo "$first"
+            return 0
+        fi
+    fi
+    echo "$HOME/.local/share/backgrounds/$FALLBACK_BG_NAME"
+}
+
+apply_browser_mime() {
+    local mime_file="$HOME/.config/mimeapps.list"
+    if [ "$BROWSER_MODE" = "keep" ]; then
+        if [ ! -e "$mime_file" ]; then
+            cp -a "$REPO_DIR/home/.config/mimeapps.list" "$mime_file"
+        fi
+        return 0
+    fi
+    install_path ".config/mimeapps.list"
+    local desktop_id="zen.desktop"
+    case "$BROWSER_MODE" in
+        zen) desktop_id="zen.desktop" ;;
+        brave) desktop_id="brave-browser.desktop" ;;
+        firefox) desktop_id="firefox.desktop" ;;
+    esac
+    python3 - "$mime_file" "$desktop_id" <<'PY'
+import re, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+bid = sys.argv[2]
+lines = []
+for line in p.read_text().splitlines():
+    if re.match(r"^(x-scheme-handler/(http|https|chrome|about|unknown)|application/xhtml\+xml|text/html|application/x-extension-[a-z]+)=", line):
+        key = line.split("=", 1)[0]
+        if p.read_text().find("[Added Associations]") != -1 and lines and "[Added Associations]" in lines:
+            lines.append(f"{key}={bid};")
+        else:
+            lines.append(f"{key}={bid}")
+    else:
+        lines.append(line)
+p.write_text("\n".join(lines) + "\n")
+PY
 }
 
 install_packages() {
     log "Upgrading system and installing core native packages"
     sudo pacman -Syu --noconfirm
-    local native=()
-    mapfile -t native < "$REPO_DIR/packages/pacman.txt"
+    local raw_native=() native=() pkg
+    mapfile -t raw_native < "$REPO_DIR/packages/pacman.txt"
+    for pkg in "${raw_native[@]}"; do
+        [ -z "$pkg" ] && continue
+        if [ "$SKIP_BOOTLOADER_PKGS" -eq 1 ]; then
+            case "$pkg" in
+                linux|grub|efibootmgr|os-prober) continue ;;
+            esac
+        fi
+        native+=("$pkg")
+    done
 
     case "$GPU_MODE" in
         intel)
@@ -280,10 +870,7 @@ install_configs() {
         ".bash_profile"
         ".profile"
         ".zshrc"
-        ".gitconfig"
-        ".face"
         ".config/alacritty"
-        ".config/autostart"
         ".config/btop"
         ".config/caelestia"
         ".config/cava"
@@ -312,7 +899,6 @@ install_configs() {
         ".config/waybar"
         ".config/xfce4"
         ".config/zed"
-        ".config/mimeapps.list"
         ".config/starship.toml"
         ".config/user-dirs.dirs"
         ".config/pavucontrol.ini"
@@ -331,9 +917,71 @@ install_configs() {
         install_path "$rel"
     done
 
+    # Autostart entries (skip FDM.desktop if Free Download Manager isn't installed)
+    mkdir -p "$HOME/.config/autostart"
+    if [ -f "$REPO_DIR/home/.config/autostart/org.gnome.clocks.desktop" ]; then
+        cp -a "$REPO_DIR/home/.config/autostart/org.gnome.clocks.desktop" "$HOME/.config/autostart/org.gnome.clocks.desktop"
+    fi
+    if [ -x /opt/freedownloadmanager/fdm ] && [ -f "$REPO_DIR/home/.config/autostart/FDM.desktop" ]; then
+        cp -a "$REPO_DIR/home/.config/autostart/FDM.desktop" "$HOME/.config/autostart/FDM.desktop"
+    else
+        info "Skipping FDM.desktop autostart (/opt/freedownloadmanager/fdm not found)"
+    fi
+
+    # Personal gitconfig handling
+    case "$GIT_MODE" in
+        repo)
+            install_path ".gitconfig"
+            ;;
+        custom)
+            git config --file "$HOME/.gitconfig" user.name "$GIT_USER_NAME"
+            git config --file "$HOME/.gitconfig" user.email "$GIT_USER_EMAIL"
+            ;;
+        skip)
+            info "Keeping existing ~/.gitconfig untouched"
+            ;;
+    esac
+
+    # Personal avatar handling
+    case "$FACE_MODE" in
+        repo)
+            install_path ".face"
+            ;;
+        custom)
+            if [ -f "$FACE_PATH" ]; then
+                backup_path ".face"
+                cp -a "$FACE_PATH" "$HOME/.face"
+            else
+                warn "avatar file not found: $FACE_PATH"
+            fi
+            ;;
+        skip)
+            info "Keeping existing ~/.face untouched"
+            ;;
+    esac
+
+    # Default browser MIME associations
+    apply_browser_mime
+
     # Rewrite bookmarks path for target user
     if [ -f "$HOME/.config/gtk-3.0/bookmarks" ]; then
-        sed -i "s|/home/sachi|$HOME|g" "$HOME/.config/gtk-3.0/bookmarks"
+        python3 - "$HOME/.config/gtk-3.0/bookmarks" "$HOME" <<'PY'
+import sys
+from pathlib import Path
+p, home = Path(sys.argv[1]), sys.argv[2]
+p.write_text(p.read_text().replace("/home/sachi", home))
+PY
+    fi
+
+    # Configure next-wallpaper with user's chosen static wallpaper folder
+    if [ -f "$HOME/.local/bin/next-wallpaper" ]; then
+        python3 - "$HOME/.local/bin/next-wallpaper" "$WALLPAPER_DIR" <<'PY'
+import re, sys
+from pathlib import Path
+p, wdir = Path(sys.argv[1]), sys.argv[2]
+text = re.sub(r'^WALLPAPER_DIR=.*$', f'WALLPAPER_DIR="{wdir}"', p.read_text(), count=1, flags=re.M)
+p.write_text(text)
+PY
     fi
 
     # Personalize Caelestia shell.json and remove va-wall action when disabled
@@ -466,10 +1114,17 @@ install_va_wall() {
         return 0
     fi
 
-    local primary_output
-    primary_output="$(detect_primary_output)"
+    mkdir -p "$LIVE_WALLPAPER_DIR"
     install_template_file "$REPO_DIR/assets/va-wall-extra/config.conf" ".config/va-wall/config.conf" 644
-    sed -i "s|^output = .*|output = $primary_output|" "$HOME/.config/va-wall/config.conf"
+    python3 - "$HOME/.config/va-wall/config.conf" "$LIVE_WALLPAPER_DIR" "$VA_WALL_OUTPUT" <<'PY'
+import re, sys
+from pathlib import Path
+p, wdir, out = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+text = p.read_text()
+text = re.sub(r'^wallpaper_dir = .*$', f'wallpaper_dir = {wdir}', text, count=1, flags=re.M)
+text = re.sub(r'^output = .*$', f'output = {out}', text, count=1, flags=re.M)
+p.write_text(text)
+PY
     install_template_file "$REPO_DIR/assets/va-wall-extra/rules.conf" ".config/va-wall/rules.conf" 644
     install_template_file "$REPO_DIR/assets/va-wall-extra/va-wall.service" ".config/systemd/user/va-wall.service" 644
     install_template_file "$REPO_DIR/assets/va-wall-extra/va-wall.desktop" ".local/share/applications/va-wall.desktop" 644
@@ -495,13 +1150,21 @@ install_openwhispr() {
     mkdir -p "$HOME/.config/hypr"
     cp -a "$REPO_DIR/assets/openwhispr/openwhispr-binds.lua" "$HOME/.config/hypr/openwhispr-binds.lua"
 
-    local appimage
-    appimage="$(find "$HOME/Downloads" -maxdepth 1 -name 'OpenWhispr-*.AppImage' -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+    if [ -n "$OPENWHISPR_APPIMAGE" ]; then
+        mkdir -p "$HOME/.config"
+        printf '%s\n' "$OPENWHISPR_APPIMAGE" > "$HOME/.config/openwhispr-appimage-path"
+    fi
+
     local desk
     for desk in openwhispr.desktop openwhispr-url-handler.desktop; do
         install_template_file "$REPO_DIR/assets/openwhispr/$desk" ".local/share/applications/$desk" 644
-        if [ -n "$appimage" ]; then
-            sed -i "s|^Exec=.*|Exec=$appimage %U|" "$HOME/.local/share/applications/$desk"
+        if [ -n "$OPENWHISPR_APPIMAGE" ]; then
+            python3 - "$HOME/.local/share/applications/$desk" "$OPENWHISPR_APPIMAGE" <<'PY'
+import re, sys
+from pathlib import Path
+p, app = Path(sys.argv[1]), sys.argv[2]
+p.write_text(re.sub(r'^Exec=.*$', f'Exec={app} %U', p.read_text(), count=1, flags=re.M))
+PY
         fi
     done
 
@@ -511,25 +1174,38 @@ install_openwhispr() {
 }
 
 install_wallpapers() {
-    log "Cloning wallpapers into $WALLPAPER_DIR (about 1.5 GB)"
-    mkdir -p "$HOME/backgrounds"
-    if [ ! -d "$WALLPAPER_DIR/.git" ]; then
-        if [ -e "$WALLPAPER_DIR" ]; then
-            ensure_backup_dir
-            mkdir -p "$BACKUP_DIR/backgrounds"
-            mv "$WALLPAPER_DIR" "$BACKUP_DIR/backgrounds/wallpaper"
-        fi
-        git clone --depth 1 "$WALLPAPER_REPO" "$WALLPAPER_DIR"
-    else
-        log "Existing wallpaper clone found; leaving it as-is"
-    fi
+    case "$STATIC_WALLPAPER_ACTION" in
+        clone)
+            log "Cloning wallpapers into $WALLPAPER_DIR (about 1.5 GB)"
+            mkdir -p "$(dirname "$WALLPAPER_DIR")"
+            if [ ! -d "$WALLPAPER_DIR/.git" ]; then
+                if [ -e "$WALLPAPER_DIR" ]; then
+                    ensure_backup_dir
+                    mkdir -p "$BACKUP_DIR/backgrounds"
+                    mv "$WALLPAPER_DIR" "$BACKUP_DIR/backgrounds/$(basename "$WALLPAPER_DIR")"
+                fi
+                git clone --depth 1 "$WALLPAPER_REPO" "$WALLPAPER_DIR"
+            else
+                info "Existing wallpaper clone found; leaving it as-is"
+            fi
+            ;;
+        existing)
+            log "Using existing static wallpaper folder: $WALLPAPER_DIR"
+            ;;
+        skip)
+            log "Skipping static wallpaper pack (bundled fallback wallpaper will be installed)"
+            return 0
+            ;;
+    esac
 
-    mkdir -p "$HOME/Pictures"
-    if [ -L "$HOME/Pictures/Wallpapers" ] && [ "$(readlink -f "$HOME/Pictures/Wallpapers")" = "$(readlink -f "$WALLPAPER_DIR")" ]; then
-        return 0
+    if [ -d "$WALLPAPER_DIR" ]; then
+        mkdir -p "$HOME/Pictures"
+        if [ -L "$HOME/Pictures/Wallpapers" ] && [ "$(readlink -f "$HOME/Pictures/Wallpapers")" = "$(readlink -f "$WALLPAPER_DIR")" ]; then
+            return 0
+        fi
+        backup_path "Pictures/Wallpapers"
+        ln -s "$WALLPAPER_DIR" "$HOME/Pictures/Wallpapers"
     fi
-    backup_path "Pictures/Wallpapers"
-    ln -s "$WALLPAPER_DIR" "$HOME/Pictures/Wallpapers"
 }
 
 install_background_assets() {
@@ -557,7 +1233,38 @@ load_dconf() {
     if [ ! -s "$file" ]; then
         return 0
     fi
-    data="$(sed "s|/home/sachi|$HOME|g" "$file")"
+    local gnome_wall gnome_lock
+    gnome_wall="$(resolve_gnome_wallpaper)"
+    gnome_lock="$WALLPAPER_DIR/cyberpunk.png"
+    [ -f "$gnome_lock" ] || gnome_lock="$gnome_wall"
+
+    data="$(python3 - "$file" "$HOME" "$gnome_wall" "$gnome_lock" <<'PY'
+import re, sys
+from pathlib import Path
+src, home, gwall, glock = Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
+text = src.read_text().replace("/home/sachi", home)
+if src.name == "desktop.ini":
+    # Update [background] and [screensaver] picture-uri dynamically to real existing files
+    section = ""
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"^\[(.*)\]$", line)
+        if m:
+            section = m.group(1)
+            out.append(line)
+            continue
+        if section == "background" and line.startswith("picture-uri="):
+            out.append(f"picture-uri='file://{gwall}'")
+        elif section == "background" and line.startswith("picture-uri-dark="):
+            out.append(f"picture-uri-dark='file://{gwall}'")
+        elif section == "screensaver" and line.startswith("picture-uri="):
+            out.append(f"picture-uri='file://{glock}'")
+        else:
+            out.append(line)
+    text = "\n".join(out) + "\n"
+print(text, end="")
+PY
+)"
     if [ "$path" = "/org/gnome/shell/" ]; then
         local enable_isle=0
         case "$ISLE_MODE" in
@@ -626,9 +1333,7 @@ install_gpu_extras
 install_va_wall
 install_openwhispr
 update_icon_cache
-if [ "$SKIP_WALLPAPERS" -eq 0 ]; then
-    install_wallpapers
-fi
+install_wallpapers
 install_background_assets
 install_state
 if [ "$SKIP_DCONF" -eq 0 ]; then
@@ -638,6 +1343,9 @@ if [ "$SKIP_SYSTEM" -eq 0 ]; then
     enable_services
 fi
 
+CHOSEN_GNOME_WALL="$(resolve_gnome_wallpaper)"
+CHOSEN_CAELESTIA_WALL="$(resolve_caelestia_wallpaper)"
+
 log "Done"
 if [ -n "$BACKUP_DIR" ]; then
     echo "Replaced files were backed up to: $BACKUP_DIR"
@@ -645,20 +1353,23 @@ fi
 
 cat <<EOF
 
-Hardware profile applied:
-  GPU mode:       $GPU_MODE
-  va-wall:        $VA_WALL_MODE
-  OpenWhispr:     $([ "$SKIP_OPENWHISPR" -eq 0 ] && echo "installed (AppImage not bundled)" || echo "skipped")
-  Location timer: $([ "$ENABLE_LOCATION" -eq 1 ] && echo "enabled" || echo "installed disabled (run: caelestia-location on)")
+Profile applied:
+  GPU mode:          $GPU_MODE
+  Static wallpapers: $STATIC_WALLPAPER_ACTION$([ "$STATIC_WALLPAPER_ACTION" != "skip" ] && printf ' (%s)' "$WALLPAPER_DIR")
+  va-wall:           $VA_WALL_MODE$([ "$VA_WALL_MODE" = "on" ] && printf ' (%s, output: %s)' "$LIVE_WALLPAPER_DIR" "$VA_WALL_OUTPUT")
+  Default browser:   $BROWSER_MODE
+  OpenWhispr:        $([ "$SKIP_OPENWHISPR" -eq 0 ] && echo "installed${OPENWHISPR_APPIMAGE:+ ($OPENWHISPR_APPIMAGE)}" || echo "skipped")
+  Location timer:    $([ "$ENABLE_LOCATION" -eq 1 ] && echo "enabled" || echo "installed disabled (run: caelestia-location on)")
 
 Next steps:
   1. Reboot, then log into either GNOME or Hyprland (UWSM/Caelestia).
-  2. GNOME uses city-rain.png from the wallpaper repo.
-  3. To select the saved Caelestia wallpaper after logging into Hyprland:
-       caelestia wallpaper -f ~/backgrounds/wallpaper/symmetry-in-the-stillness.jpg
+  2. GNOME wallpaper target: $CHOSEN_GNOME_WALL
+  3. To apply the Caelestia wallpaper after logging into Hyprland:
+       caelestia wallpaper -f "$CHOSEN_CAELESTIA_WALL"
   4. Optional extras not bundled as large binaries:
      - OpenWhispr: place OpenWhispr-*.AppImage (chmod +x) in ~/Downloads/
-       and add your user to 'input' group for Wayland paste: sudo usermod -aG input $USER
+       (or re-run with --openwhispr-appimage /path/to/AppImage) and add your
+       user to 'input' group for Wayland paste: sudo usermod -aG input $USER
      - Isle GNOME extension (notch/island): install from https://github.com/zickrian/isle
        (your saved Isle dconf settings are already preloaded).
      - GeoClue weather location: run 'caelestia-location on' to enable auto-pinning.
