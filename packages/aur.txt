@@ -11,6 +11,7 @@ freedownloadmanager
 gnome-shell-extension-blur-my-shell
 hyprmod
 localsend-bin
+mpvpaper
 octopi
 pamac-aur
 papirus-folders

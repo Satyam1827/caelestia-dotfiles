@@ -37,6 +37,7 @@ fzf
 gdm
 ghostty
 git
+glow
 gnome-backgrounds
 gnome-browser-connector
 gnome-calculator
@@ -92,11 +93,8 @@ hyprpicker
 hyprpolkitagent
 hyprshot
 hyprsunset
-i3-wm
-i3blocks
-i3lock
-i3status
 inter-font
+inxi
 kde-cli-tools
 kdialog
 kitty
@@ -138,7 +136,6 @@ pipewire-pulse
 playerctl
 polkit-gnome
 polkit-kde-agent
-polybar
 qt5-wayland
 qt6-wayland
 qt6ct
@@ -184,6 +181,7 @@ wireplumber
 wl-clipboard
 woff2-font-awesome
 wofi
+wtype
 xdg-desktop-portal-gnome
 xdg-desktop-portal-gtk
 xdg-desktop-portal-hyprland
