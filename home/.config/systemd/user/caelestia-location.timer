@@ -1,0 +1,12 @@
+[Unit]
+Description=Periodically refresh Caelestia weather location (GeoClue)
+
+[Timer]
+OnStartupSec=2min
+OnUnitActiveSec=15min
+AccuracySec=1min
+Persistent=true
+Unit=caelestia-location.service
+
+[Install]
+WantedBy=timers.target

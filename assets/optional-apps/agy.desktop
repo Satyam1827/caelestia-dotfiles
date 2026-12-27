@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Antigravity (agy)
+GenericName=AI Coding Agent
+Comment=Antigravity CLI coding agent in foot terminal
+Icon=antigravity
+Exec=/usr/bin/foot --app-id=agy --title=Antigravity -D __HOME__ /etc/xdg/quickshell/caelestia/assets/wrap_term_launch.sh __HOME__/.local/bin/agy
+Terminal=false
+StartupWMClass=agy
+Path=__HOME__
+Categories=Development;ConsoleOnly;
+Keywords=agy;antigravity;ai;code;agent;gemini;

@@ -1,0 +1,9 @@
+[Unit]
+Description=Update Caelestia weatherLocation from GeoClue Wi-Fi/GPS fix
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/caelestia-location-update
+# exit 3 = no acceptable GeoClue fix yet (expected, not a failure)
+SuccessExitStatus=3

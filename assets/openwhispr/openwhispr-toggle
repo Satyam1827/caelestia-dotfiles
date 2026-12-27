@@ -1,0 +1,37 @@
+#!/bin/bash
+# Power toggle for OpenWhispr: launch if off, quit if running.
+# Dictation while running is F8 (handled by OpenWhispr's own Hyprland bind).
+APP="$(find "$HOME/Downloads" -maxdepth 1 -name "OpenWhispr-*.AppImage" -type f 2>/dev/null | sort -V | tail -n 1)"
+if [ -z "$APP" ] || [ ! -x "$APP" ]; then
+    notify-send -a OpenWhispr -i open-whispr "OpenWhispr not found" "Place OpenWhispr-*.AppImage (chmod +x) in ~/Downloads/."
+    exit 1
+fi
+LOG="/tmp/opencode/openwhispr-toggle.log"
+
+if dbus-send --session --print-reply --dest=com.openwhispr.App /com/openwhispr/App com.openwhispr.App.GetStatus >/dev/null 2>&1; then
+    MAIN=$(pgrep -o -x open-whispr-app)
+    [ -n "$MAIN" ] && kill "$MAIN"
+    notify-send -a OpenWhispr -i open-whispr "OpenWhispr turned off" "App closed — F8 dictation unavailable until relaunched."
+else
+    mkdir -p "$(dirname "$LOG")"
+    nohup "$APP" --hidden >"$LOG" 2>&1 &
+    # Auto-dismiss the startup "Wayland Paste Setup" dialog (ydotool check)
+    # so a plain --hidden launch stays completely background-only.
+    (
+        for _ in $(seq 1 100); do
+            ADDR=$(hyprctl clients -j 2>/dev/null | python3 -c "
+import sys, json
+try:
+    print(next(c['address'] for c in json.load(sys.stdin) if c.get('title') == 'Wayland Paste Setup' and 'whispr' in c['class'].lower()))
+except Exception:
+    pass
+")
+            if [ -n "$ADDR" ]; then
+                hyprctl dispatch "hl.dsp.window.close({ window = hl.get_window('address:$ADDR') })" >/dev/null 2>&1
+                break
+            fi
+            sleep 0.2
+        done
+    ) >/dev/null 2>&1 &
+    notify-send -a OpenWhispr -i open-whispr "OpenWhispr turned on" "Starting in the background — press F8 to dictate."
+fi

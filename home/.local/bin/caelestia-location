@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Toggle for the GeoClue -> Caelestia weatherLocation updater.
+# Usage: caelestia-location on|off|status
+set -u
+
+STATE_DIR="$HOME/.local/state/caelestia-location"
+TIMER="caelestia-location.timer"
+UPDATE="$HOME/.local/bin/caelestia-location-update"
+PREV_FILE="$STATE_DIR/gnome-location.prev"
+
+case "${1:-status}" in
+  on)
+    mkdir -p "$STATE_DIR"
+    if [ ! -f "$PREV_FILE" ]; then
+      gsettings get org.gnome.system.location enabled > "$PREV_FILE" 2>/dev/null || echo false > "$PREV_FILE"
+    fi
+    gsettings set org.gnome.system.location enabled true
+    touch "$STATE_DIR/enabled"
+    systemctl --user daemon-reload
+    systemctl --user enable --now "$TIMER"
+    echo "caelestia-location: ON (timer enabled, checking for a fix now...)"
+    "$UPDATE" || true
+    ;;
+  off)
+    systemctl --user disable --now "$TIMER" 2>/dev/null || true
+    rm -f "$STATE_DIR/enabled"
+    "$UPDATE" --clear || true
+    if [ -f "$PREV_FILE" ]; then
+      prev="$(cat "$PREV_FILE")"
+      gsettings set org.gnome.system.location enabled "$prev" 2>/dev/null || true
+      rm -f "$PREV_FILE"
+    fi
+    echo "caelestia-location: OFF (timer stopped, stock IP behaviour restored)"
+    ;;
+  status)
+    echo "--- caelestia-location ---"
+    echo "timer enabled: $(systemctl --user is-enabled "$TIMER" 2>/dev/null || true)"
+    echo "timer active:  $(systemctl --user is-active "$TIMER" 2>/dev/null || true)"
+    echo "updater flag:  $([ -f "$STATE_DIR/enabled" ] && echo present || echo absent)"
+    echo "GNOME location: $(gsettings get org.gnome.system.location enabled 2>/dev/null)"
+    pin="$(python3 -c "import json,pathlib; d=json.loads(pathlib.Path.home().joinpath('.config/caelestia/shell.json').read_text()); print(d.get('services',{}).get('weatherLocation','(none - IP fallback)'))" 2>/dev/null || echo unknown)"
+    echo "weatherLocation: $pin"
+    if [ -f "$STATE_DIR/last-fix.json" ]; then
+      echo "last accepted fix:"
+      cat "$STATE_DIR/last-fix.json"
+    else
+      echo "last accepted fix: none yet"
+    fi
+    ;;
+  *)
+    echo "Usage: caelestia-location on|off|status" >&2
+    exit 2
+    ;;
+esac

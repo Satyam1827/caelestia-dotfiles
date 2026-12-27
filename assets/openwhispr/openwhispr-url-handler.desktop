@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=OpenWhispr
+Exec=__HOME__/Downloads/OpenWhispr-1.12.8-linux-x86_64.AppImage %U
+Terminal=false
+NoDisplay=true
+MimeType=x-scheme-handler/openwhispr;

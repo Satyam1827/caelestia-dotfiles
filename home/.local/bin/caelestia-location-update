@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Update Caelestia weatherLocation from a GeoClue (Wi-Fi/GPS) fix.
+
+Accepts only fixes with accuracy <= MAX_ACCURACY_M that are not GeoIP
+fallbacks. On rejection the existing pin (if any) is left untouched.
+Exit codes: 0 = pin updated/already current/cleared, 3 = no acceptable fix.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+WHERE_AM_I = "/usr/lib/geoclue-2.0/demos/where-am-i"
+MAX_ACCURACY_M = 5000.0
+SHELL_JSON = Path.home() / ".config/caelestia/shell.json"
+STATE_DIR = Path.home() / ".local/state/caelestia-location"
+ENABLED_FLAG = STATE_DIR / "enabled"
+LAST_FIX = STATE_DIR / "last-fix.json"
+BACKUP = STATE_DIR / "shell.json.pre-location.bak"
+
+REJECT_MARKERS = ("geoip", "ipf fallback")
+
+
+def get_fix():
+    out = subprocess.run(
+        [WHERE_AM_I, "-t", "25", "-a", "5"],
+        capture_output=True, text=True, timeout=40,
+    ).stdout
+    blocks = re.findall(
+        r"Latitude:\s*([-\d.]+)[^\n]*\nLongitude:\s*([-\d.]+)[^\n]*\n"
+        r"Accuracy:\s*([\d.]+)\s*meters[^\n]*\nDescription:\s*([^\n]+)",
+        out,
+    )
+    best = None
+    for lat, lon, acc, desc in blocks:
+        acc_f, desc = float(acc), desc.strip()
+        if acc_f > MAX_ACCURACY_M or any(m in desc.lower() for m in REJECT_MARKERS):
+            continue
+        fix = {"lat": float(lat), "lon": float(lon), "accuracy_m": acc_f,
+               "description": desc}
+        if best is None or acc_f < best["accuracy_m"]:
+            best = fix
+    return best, len(blocks)
+
+
+def load_shell():
+    return json.loads(SHELL_JSON.read_text())
+
+
+def save_shell(data, backup_if_unpinned):
+    if backup_if_unpinned and not BACKUP.exists():
+        BACKUP.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(SHELL_JSON, BACKUP)
+    tmp = SHELL_JSON.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, indent=4) + "\n")
+    os.replace(tmp, SHELL_JSON)
+
+
+def clear_pin():
+    data = load_shell()
+    services = data.get("services", {})
+    if "weatherLocation" not in services:
+        print("caelestia-location: no pinned weatherLocation to clear")
+        return 0
+    del services["weatherLocation"]
+    save_shell(data, backup_if_unpinned=False)
+    print("caelestia-location: weatherLocation removed (stock IP fallback restored)")
+    return 0
+
+
+def main():
+    if "--clear" in sys.argv:
+        return clear_pin()
+    if not ENABLED_FLAG.exists():
+        print("caelestia-location: feature disabled, skipping")
+        return 0
+    try:
+        fix, seen = get_fix()
+    except Exception as e:  # noqa: BLE001
+        print(f"caelestia-location: GeoClue query failed: {e}")
+        return 3
+    if fix is None:
+        print(f"caelestia-location: no acceptable fix "
+              f"({seen} GeoClue update(s) seen, all GeoIP/low-accuracy); keeping last location")
+        return 3
+
+    coords = f"{fix['lat']:.4f},{fix['lon']:.4f}"
+    data = load_shell()
+    services = data.setdefault("services", {})
+    had_pin = "weatherLocation" in services
+    if services.get("weatherLocation") == coords:
+        print(f"caelestia-location: already current: {coords}")
+    else:
+        services["weatherLocation"] = coords
+        save_shell(data, backup_if_unpinned=not had_pin)
+        print(f"caelestia-location: pinned {coords} "
+              f"(accuracy {fix['accuracy_m']:.0f} m, {fix['description']})")
+
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    import time
+    LAST_FIX.write_text(json.dumps({**fix, "coords": coords,
+                                    "timestamp": int(time.time())}, indent=2) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

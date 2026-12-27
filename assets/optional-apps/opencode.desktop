@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OpenCode
+Comment=AI coding agent
+Exec=/usr/bin/kitty -e __HOME__/.opencode/bin/opencode
+Terminal=false
+Categories=Development;Utility;ConsoleOnly;
+Keywords=opencode;ai;code;agent;
+Icon=utilities-terminal

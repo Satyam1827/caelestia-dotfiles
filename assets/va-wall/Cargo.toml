@@ -1,0 +1,12 @@
+[package]
+name = "va-wall"
+version = "0.9.0"
+edition = "2024"
+description = "Zero-copy Intel VA-API + VeBox + DMA-BUF live wallpaper daemon for wlroots/Hyprland"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

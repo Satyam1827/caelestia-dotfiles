@@ -1,0 +1,4 @@
+#!/bin/sh
+# btop with the NVIDIA dGPU box (gpu0). Wakes the dGPU while running; it sleeps
+# again a few seconds after you quit. Plain `btop` stays iGPU-only.
+exec /usr/bin/btop --config "$HOME/.config/btop/btop-gpu.conf" "$@"

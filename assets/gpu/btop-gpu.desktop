@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=btop++ (RTX)
+GenericName=System Monitor (dGPU)
+Comment=btop with the NVIDIA RTX 3050 box; wakes the dGPU while open
+Icon=btop
+Exec=/usr/bin/alacritty -o window.dimensions.columns=140 -o window.dimensions.lines=40 -e __HOME__/.local/bin/btop-gpu
+Terminal=false
+Categories=System;Monitor;ConsoleOnly;
+Keywords=system;process;task;gpu;nvidia;

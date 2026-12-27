@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=OpenWhispr
+Exec=__HOME__/Downloads/OpenWhispr-1.12.8-linux-x86_64.AppImage %U
+Terminal=false
+Type=Application
+Icon=open-whispr
+StartupWMClass=open-whispr
+Comment=Voice-to-text dictation app with local speech models
+MimeType=x-scheme-handler/openwhispr;
+Categories=Utility;

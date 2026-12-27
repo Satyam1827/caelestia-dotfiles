@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROG=${0##*/}
+SELF=$(readlink -f -- "${BASH_SOURCE[0]}")
+
+usage() {
+  cat <<EOF
+Usage: $PROG [options]
+
+Show per-process memory using PSS (Proportional Set Size) and USS (Unique
+Set Size), read from /proc/<pid>/smaps_rollup. Shared pages are split
+proportionally between the processes using them, so summing PSS gives a
+fair, non-overlapping picture of RAM used (close to free's "used").
+
+Options:
+  -n N        show top N rows (default: 25; 0 = show all)
+  -g          group processes by user+command, summing memory per app
+  -s KEY      sort by: pss (default), uss, rss, swap
+  -u USER     only include processes owned by USER
+  -h          show this help
+
+Columns:
+  PSS   proportional memory share (fair, non-overlapping)
+  USS   private memory only (closest to Windows' private working set)
+  RSS   resident set size (double-counts shared pages)
+  SWAP  swapped-out memory
+  MEM%  PSS as a percentage of total RAM
+
+Run with sudo to include processes owned by other users (reading another
+user's smaps_rollup is restricted by the kernel):
+  sudo $SELF
+
+sudo resets PATH (secure_path), so 'sudo pss' only works if the script is
+in a system PATH directory. To enable it, symlink once:
+  sudo ln -s "$SELF" /usr/local/bin/pss
+EOF
+}
+
+limit=25
+group=0
+sortkey=pss
+userfilter=""
+
+while getopts ":n:gs:u:h" opt; do
+  case "$opt" in
+    n) limit=$OPTARG ;;
+    g) group=1 ;;
+    s) sortkey=$OPTARG ;;
+    u) userfilter=$OPTARG ;;
+    h) usage; exit 0 ;;
+    :) echo "$PROG: option -$OPTARG requires an argument" >&2; usage >&2; exit 2 ;;
+    \?) echo "$PROG: unknown option -$OPTARG" >&2; usage >&2; exit 2 ;;
+  esac
+done
+shift $((OPTIND - 1))
+
+if (($# > 0)); then
+  echo "$PROG: unexpected argument: $1" >&2
+  exit 2
+fi
+
+if ! [[ $limit =~ ^[0-9]+$ ]]; then
+  echo "$PROG: -n expects a non-negative integer (got '$limit')" >&2
+  exit 2
+fi
+
+case "$sortkey" in
+  pss|uss|rss|swap) ;;
+  *) echo "$PROG: -s expects one of: pss, uss, rss, swap (got '$sortkey')" >&2; exit 2 ;;
+esac
+
+shopt -s nullglob
+files=(/proc/[0-9]*/smaps_rollup)
+if ((${#files[@]} == 0)); then
+  echo "$PROG: no readable /proc/*/smaps_rollup files found" >&2
+  exit 1
+fi
+
+exec gawk \
+  -v limit="$limit" \
+  -v group="$group" \
+  -v sortkey="$sortkey" \
+  -v userfilter="$userfilter" \
+  -v self="$SELF" \
+  -f /dev/fd/3 -- "${files[@]}" 3<<'AWK'
+BEGIN {
+  memtotal = 0
+  while ((getline line < "/proc/meminfo") > 0) {
+    if (line ~ /^MemTotal:/) { split(line, f, /[ \t]+/); memtotal = f[2] + 0; break }
+  }
+  close("/proc/meminfo")
+  if (memtotal <= 0) {
+    print "pss: cannot read MemTotal from /proc/meminfo" > "/dev/stderr"
+    exit 1
+  }
+  while ((getline line < "/etc/passwd") > 0) {
+    if (split(line, f, ":") >= 3) users[f[3]] = f[1]
+  }
+  close("/etc/passwd")
+
+  nrows = 0
+  skipped = 0
+  total_pss = total_uss = total_rss = total_swap = 0
+}
+
+function human(kb) {
+  if (kb >= 1048576) return sprintf("%.2fGiB", kb / 1048576)
+  if (kb >= 1024)    return sprintf("%.1fMiB", kb / 1024)
+  return sprintf("%dKiB", kb)
+}
+
+BEGINFILE {
+  if (ERRNO != "") { skipped++; nextfile }
+  if (FILENAME !~ /^\/proc\/[0-9]+\/smaps_rollup$/) nextfile
+
+  split(FILENAME, p, "/")
+  pid = p[3]
+  comm = "?"
+  uid = -1
+  st = "/proc/" pid "/status"
+  while ((getline line < st) > 0) {
+    if (line ~ /^Name:/) { sub(/^Name:[ \t]*/, "", line); comm = line }
+    else if (line ~ /^Uid:/) { split(line, u, /[ \t]+/); uid = u[2] }
+  }
+  close(st)
+  uname = (uid in users) ? users[uid] : uid
+  if (userfilter != "" && uname != userfilter) nextfile
+
+  pss = pc = pd = rss = swap = 0
+}
+
+/^Pss:/           { pss = $2 + 0 }
+/^Private_Clean:/ { pc  = $2 + 0 }
+/^Private_Dirty:/ { pd  = $2 + 0 }
+/^Rss:/           { rss = $2 + 0 }
+/^Swap:/          { swap = $2 + 0 }
+
+ENDFILE {
+  uss = pc + pd
+
+  if (group) {
+    key = uname SUBSEP comm
+    if (!(key in gcount)) {
+      guser[key] = uname
+      gcomm[key] = comm
+    }
+    gcount[key]++
+    gpss[key]  += pss
+    guss[key]  += uss
+    grss[key]  += rss
+    gswap[key] += swap
+  } else {
+    rows[++nrows] = pid SUBSEP uname SUBSEP comm SUBSEP pss SUBSEP uss SUBSEP rss SUBSEP swap
+  }
+
+  total_pss  += pss
+  total_uss  += uss
+  total_rss  += rss
+  total_swap += swap
+}
+
+END {
+  if (group) {
+    for (key in gcount) {
+      rows[++nrows] = gcount[key] SUBSEP guser[key] SUBSEP gcomm[key] SUBSEP \
+                      gpss[key] SUBSEP guss[key] SUBSEP grss[key] SUBSEP gswap[key]
+    }
+  }
+
+  for (i = 1; i <= nrows; i++) {
+    split(rows[i], r, SUBSEP)
+    val = (sortkey == "pss") ? r[4] : \
+          (sortkey == "uss") ? r[5] : \
+          (sortkey == "rss") ? r[6] : r[7]
+    sk[i] = sprintf("%015.0f|%09d", 1000000000000000 - val, i)
+  }
+  asort(sk, ord)
+
+  if (group)
+    printf "%5s %-10s %-15s %10s %10s %10s %10s %6s\n", \
+           "N", "USER", "COMMAND", "PSS", "USS", "RSS", "SWAP", "MEM%"
+  else
+    printf "%7s %-10s %-15s %10s %10s %10s %10s %6s\n", \
+           "PID", "USER", "COMMAND", "PSS", "USS", "RSS", "SWAP", "MEM%"
+
+  shown = 0
+  for (j = 1; j <= nrows; j++) {
+    if (limit > 0 && shown >= limit) break
+    split(ord[j], q, "|")
+    i = q[2] + 0
+    split(rows[i], r, SUBSEP)
+    printf "%7s %-10s %-15s %10s %10s %10s %10s %5.1f%%\n", \
+           r[1], r[2], r[3], human(r[4]), human(r[5]), human(r[6]), human(r[7]), \
+           r[4] * 100 / memtotal
+    shown++
+  }
+
+  printf "\n"
+  if (limit > 0 && shown < nrows)
+    printf "Showing top %d of %d %s.\n", shown, nrows, group ? "groups" : "processes"
+  printf "Totals over %d %s: PSS %s (%.1f%% of %s RAM) | USS %s | RSS %s | SWAP %s\n", \
+         nrows, group ? "groups" : "processes", \
+         human(total_pss), total_pss * 100 / memtotal, human(memtotal), \
+         human(total_uss), human(total_rss), human(total_swap)
+  if (skipped > 0)
+    printf "Note: skipped %d unreadable process(es) — run 'sudo %s' for the full system view.\n", skipped, self
+}
+AWK

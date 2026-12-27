@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=va-wall
+GenericName=Live Wallpaper Manager
+Comment=Control live wallpapers, playlists, FPS rules, and VeBox color settings
+Icon=va-wall
+Exec=/usr/bin/kitty --title va-wall -o initial_window_width=105c -o initial_window_height=32c -o remember_window_size=no -e __HOME__/.local/bin/va-wall cli
+Terminal=false
+Categories=Utility;Settings;ConsoleOnly;
+Keywords=wallpaper;live;video;vaapi;playlist;background;
