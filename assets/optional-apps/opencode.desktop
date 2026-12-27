@@ -2,7 +2,7 @@
 Type=Application
 Name=OpenCode
 Comment=AI coding agent
-Exec=/usr/bin/kitty -e __HOME__/.opencode/bin/opencode
+Exec=/usr/bin/kitty -e __OPENCODE_BIN__
 Terminal=false
 Categories=Development;Utility;ConsoleOnly;
 Keywords=opencode;ai;code;agent;

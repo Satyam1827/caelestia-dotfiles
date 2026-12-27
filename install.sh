@@ -20,6 +20,10 @@ LIVE_WALLPAPER_DIR="$DEFAULT_LIVE_WALLPAPER_DIR"
 VA_WALL_OUTPUT=""
 SKIP_OPENWHISPR=0
 OPENWHISPR_APPIMAGE=""
+INSTALL_ISLE=0
+INSTALL_OPENWHISPR=0
+INSTALL_OPENCODE=0
+ADD_INPUT_GROUP=0
 ENABLE_LOCATION=0
 GPU_MODE="auto"       # auto | none | intel | amd | nvidia | hybrid-intel-nvidia
 VA_WALL_MODE="auto"   # auto | on | off
@@ -94,6 +98,10 @@ Options:
   --skip-va-wall             Skip building/installing va-wall
   --openwhispr-appimage PATH Path to OpenWhispr-*.AppImage
   --skip-openwhispr          Skip OpenWhispr helper, keybinds, desktop entries, udev rule
+  --install-openwhispr       Download latest OpenWhispr AppImage from GitHub Releases
+  --add-input-group          Add current user to 'input' group (for OpenWhispr Wayland paste)
+  --install-isle             Download & install Isle GNOME extension via official get.sh
+  --install-opencode         Install opencode from Arch extra repository via pacman
   --browser NAME             Default browser: zen, brave, firefox, or keep
   --enable-location          Enable GeoClue -> Caelestia weatherLocation timer
   --with-isle                Keep Isle GNOME extension enabled in dconf
@@ -147,6 +155,10 @@ while [ "$#" -gt 0 ]; do
         --with-va-wall) VA_WALL_MODE="on"; EXPLICIT_VA_WALL_MODE=1 ;;
         --skip-va-wall) VA_WALL_MODE="off"; EXPLICIT_VA_WALL_MODE=1 ;;
         --skip-openwhispr) SKIP_OPENWHISPR=1; EXPLICIT_SKIP_OPENWHISPR=1 ;;
+        --install-openwhispr) INSTALL_OPENWHISPR=1 ;;
+        --add-input-group) ADD_INPUT_GROUP=1 ;;
+        --install-isle) INSTALL_ISLE=1 ;;
+        --install-opencode) INSTALL_OPENCODE=1 ;;
         --enable-location) ENABLE_LOCATION=1 ;;
         --with-isle) ISLE_MODE="on" ;;
         --skip-isle) ISLE_MODE="off" ;;
@@ -551,9 +563,37 @@ run_wizard() {
                 elif prompt_yes_no "Do you already have an OpenWhispr AppImage somewhere on this PC?" "n"; then
                     prompt_path "Path to OpenWhispr AppImage:" "$HOME/Downloads" "file" "" "no"
                     OPENWHISPR_APPIMAGE="$PROMPTED_PATH"
+                elif [ "$INSTALL_OPENWHISPR" -eq 0 ]; then
+                    printf '  %sSource: latest x86_64 AppImage from https://github.com/OpenWhispr/openwhispr/releases (~550 MB)%s\n' "$C_DIM" "$C_RESET"
+                    if prompt_yes_no "Download OpenWhispr AppImage into ~/Downloads now?" "n"; then
+                        INSTALL_OPENWHISPR=1
+                    fi
+                fi
+                if ! id -nG "$USER" 2>/dev/null | tr ' ' '\n' | grep -qx 'input'; then
+                    printf '  %sCommand: sudo usermod -aG input %s (takes effect after logout/reboot)%s\n' "$C_DIM" "$USER" "$C_RESET"
+                    if prompt_yes_no "Add $USER to the 'input' group for OpenWhispr Wayland paste?" "n"; then
+                        ADD_INPUT_GROUP=1
+                    fi
                 fi
             else
                 SKIP_OPENWHISPR=1
+            fi
+        fi
+
+        # Step 5b: Optional extra app downloads (all opt-in, exact command shown)
+        if [ ! -d "$HOME/.local/share/gnome-shell/extensions/isle@zickrian.github.io" ] && [ "$INSTALL_ISLE" -eq 0 ]; then
+            printf '\n  %sOptional: Isle GNOME extension (notch/island, ~38 MB)%s\n' "$C_BOLD" "$C_RESET"
+            printf '  %sCommand: curl -fsSL https://raw.githubusercontent.com/zickrian/isle/main/get.sh | bash%s\n' "$C_DIM" "$C_RESET"
+            if prompt_yes_no "Download & install Isle GNOME extension now?" "n"; then
+                INSTALL_ISLE=1
+            fi
+        fi
+
+        if ! command -v opencode >/dev/null 2>&1 && [ ! -x "$HOME/.opencode/bin/opencode" ] && [ "$INSTALL_OPENCODE" -eq 0 ]; then
+            printf '\n  %sOptional: OpenCode AI coding agent (Arch extra repo)%s\n' "$C_BOLD" "$C_RESET"
+            printf '  %sCommand: sudo pacman -S --needed --noconfirm opencode%s\n' "$C_DIM" "$C_RESET"
+            if prompt_yes_no "Install OpenCode now?" "n"; then
+                INSTALL_OPENCODE=1
             fi
         fi
 
@@ -650,7 +690,13 @@ run_wizard() {
     printf '\n'
     printf '  OpenWhispr helper:  %s' "$([ "$SKIP_OPENWHISPR" -eq 0 ] && echo on || echo skipped)"
     [ "$SKIP_OPENWHISPR" -eq 0 ] && [ -n "$OPENWHISPR_APPIMAGE" ] && printf ' (%s)' "$OPENWHISPR_APPIMAGE"
+    [ "$INSTALL_OPENWHISPR" -eq 1 ] && printf ' [will download latest AppImage]'
+    [ "$ADD_INPUT_GROUP" -eq 1 ] && printf ' [+input group]'
     printf '\n'
+    printf '  Optional downloads: isle=%s | opencode=%s | openwhispr-appimage=%s\n' \
+        "$([ "$INSTALL_ISLE" -eq 1 ] && echo yes || echo no)" \
+        "$([ "$INSTALL_OPENCODE" -eq 1 ] && echo yes || echo no)" \
+        "$([ "$INSTALL_OPENWHISPR" -eq 1 ] && echo yes || echo no)"
     printf '  Default browser:    %s\n' "$BROWSER_MODE"
     printf '  GNOME dconf:        %s\n' "$([ "$SKIP_DCONF" -eq 0 ] && echo apply || echo skipped)"
     printf '  Weather location:   %s\n' "$([ "$ENABLE_LOCATION" -eq 1 ] && echo enabled || echo 'disabled (run: caelestia-location on)')"
@@ -1020,8 +1066,22 @@ PY
     if [ -x "$HOME/.local/bin/agy" ]; then
         install_template_file "$REPO_DIR/assets/optional-apps/agy.desktop" ".local/share/applications/agy.desktop" 644
     fi
+    local opencode_bin=""
     if [ -x "$HOME/.opencode/bin/opencode" ]; then
-        install_template_file "$REPO_DIR/assets/optional-apps/opencode.desktop" ".local/share/applications/opencode.desktop" 644
+        opencode_bin="$HOME/.opencode/bin/opencode"
+    elif command -v opencode >/dev/null 2>&1; then
+        opencode_bin="$(command -v opencode)"
+    fi
+    if [ -n "$opencode_bin" ]; then
+        backup_path ".local/share/applications/opencode.desktop"
+        mkdir -p "$HOME/.local/share/applications"
+        python3 - "$REPO_DIR/assets/optional-apps/opencode.desktop" "$HOME/.local/share/applications/opencode.desktop" "$opencode_bin" <<'PY'
+import sys
+from pathlib import Path
+src, dst, ocb = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+dst.write_text(src.read_text().replace("__OPENCODE_BIN__", ocb))
+PY
+        chmod 644 "$HOME/.local/share/applications/opencode.desktop"
     fi
 
     # GeoClue weatherLocation timer (disabled by default unless requested)
@@ -1300,6 +1360,92 @@ install_gnome_dconf() {
     load_dconf "$REPO_DIR/gnome/dconf/software.ini" "/org/gnome/software/"
 }
 
+resolve_openwhispr_release() {
+    python3 - <<'PY'
+import json, sys, urllib.request
+url = "https://api.github.com/repos/OpenWhispr/openwhispr/releases/latest"
+req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "caelestia-dotfiles-installer"})
+try:
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        data = json.load(resp)
+except Exception as e:
+    print(f"ERROR:{e}")
+    sys.exit(0)
+for asset in data.get("assets", []):
+    name = asset.get("name", "")
+    if name.endswith(".AppImage") and "x86_64" in name:
+        size_mb = asset.get("size", 0) / (1024 * 1024)
+        print(f"{name}\t{asset.get('browser_download_url', '')}\t{size_mb:.1f}")
+        sys.exit(0)
+print("ERROR:no matching x86_64 AppImage asset found in latest release")
+PY
+}
+
+install_openwhispr_app() {
+    [ "$INSTALL_OPENWHISPR" -eq 1 ] || return 0
+    if ! command -v curl >/dev/null 2>&1; then
+        warn "curl not found; skipping OpenWhispr AppImage download"
+        return 0
+    fi
+    log "Resolving latest OpenWhispr AppImage release"
+    local info
+    info="$(resolve_openwhispr_release)"
+    if [[ "$info" == ERROR:* ]] || [ -z "$info" ]; then
+        warn "could not resolve OpenWhispr release (${info#ERROR:}); skipping download"
+        return 0
+    fi
+    local asset_name asset_url asset_mb dest
+    IFS=$'\t' read -r asset_name asset_url asset_mb <<< "$info"
+    mkdir -p "$HOME/Downloads"
+    dest="$HOME/Downloads/$asset_name"
+    info "Downloading $asset_name (${asset_mb} MiB) from $asset_url"
+    if curl -fL --progress-bar "$asset_url" -o "$dest.part"; then
+        mv "$dest.part" "$dest"
+        chmod 755 "$dest"
+        OPENWHISPR_APPIMAGE="$dest"
+        info "Downloaded OpenWhispr to $dest"
+    else
+        rm -f "$dest.part"
+        warn "OpenWhispr download failed; continuing without AppImage"
+    fi
+}
+
+install_isle_app() {
+    [ "$INSTALL_ISLE" -eq 1 ] || return 0
+    if [ -d "$HOME/.local/share/gnome-shell/extensions/isle@zickrian.github.io" ]; then
+        info "Isle extension already installed; skipping download"
+        return 0
+    fi
+    if ! command -v curl >/dev/null 2>&1; then
+        warn "curl not found; skipping Isle installation"
+        return 0
+    fi
+    log "Installing Isle GNOME extension via official script"
+    if curl -fsSL https://raw.githubusercontent.com/zickrian/isle/main/get.sh | bash; then
+        info "Isle installation finished (log out and back in for GNOME Wayland to load it)"
+    else
+        warn "Isle installer failed; continuing without Isle"
+    fi
+}
+
+install_opencode_app() {
+    [ "$INSTALL_OPENCODE" -eq 1 ] || return 0
+    if command -v opencode >/dev/null 2>&1 || [ -x "$HOME/.opencode/bin/opencode" ]; then
+        info "OpenCode already installed; skipping"
+        return 0
+    fi
+    if ! command -v sudo >/dev/null 2>&1; then
+        warn "sudo not found; skipping OpenCode installation"
+        return 0
+    fi
+    log "Installing OpenCode from Arch extra repository"
+    if sudo pacman -S --needed --noconfirm opencode; then
+        info "OpenCode installed"
+    else
+        warn "OpenCode install failed; continuing"
+    fi
+}
+
 enable_services() {
     log "Enabling system services"
     local svcs=(bluetooth.service NetworkManager.service systemd-timesyncd.service gdm.service)
@@ -1317,6 +1463,13 @@ enable_services() {
         sudo udevadm control --reload-rules || true
         sudo udevadm trigger || true
     fi
+
+    if [ "$ADD_INPUT_GROUP" -eq 1 ]; then
+        if ! id -nG "$USER" 2>/dev/null | tr ' ' '\n' | grep -qx 'input'; then
+            log "Adding $USER to 'input' group (re-login required)"
+            sudo usermod -aG input "$USER" || warn "failed to add $USER to 'input' group"
+        fi
+    fi
 }
 
 update_icon_cache() {
@@ -1328,6 +1481,9 @@ update_icon_cache() {
 if [ "$SKIP_PACKAGES" -eq 0 ]; then
     install_packages
 fi
+install_opencode_app
+install_openwhispr_app
+install_isle_app
 install_configs
 install_gpu_extras
 install_va_wall
