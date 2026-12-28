@@ -80,6 +80,31 @@ Add a `.toml` file under `profiles/` to create a new profile without recompiling
 - **Packages:** classified into `Missing` (install), `InstalledUpToDate` (skip — never reinstall), `SatisfiedByAlias` (e.g. `ytm-rs` satisfies `ytm-rs-bin`), or `InstalledOutdated` (upgrade when enabled, or skip with `--no-upgrade-existing`).
 - **Configs:** tracked via SHA-256 in `~/.local/state/caelestia-setup/state.json`. Unchanged files are skipped; locally edited files are preserved during `install`/`update` unless `--overwrite-local` is explicitly passed.
 
+## Updating an Already-Installed PC
+
+```bash
+cd ~/caelestia-dotfiles
+git pull
+cd installer
+cargo build --release
+./target/release/caelestia-setup install \
+  --profile full \
+  --skip-packages --skip-system --skip-dconf --skip-wallpapers \
+  --download-starter-videos \
+  --yes
+systemctl --user restart va-wall.service
+```
+
+Because `caelestia-setup` checks SHA-256 hashes for configs, source hashes for `va-wall`, and video counts for `~/Videos/Wallpapers`, unchanged components are skipped automatically and local edits/active palettes are preserved.
+
+To inspect or sync config drift only:
+
+```bash
+./target/release/caelestia-setup status
+./target/release/caelestia-setup update --check --fetch
+./target/release/caelestia-setup update --yes
+```
+
 ## Backup, Recovery & Logs
 
 - Backups are stored under `~/.local/state/caelestia-setup/backups/<backup-id>/` with a `manifest.json` recording files, directories, symlinks, and whether each path existed prior to install.

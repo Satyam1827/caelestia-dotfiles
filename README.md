@@ -99,6 +99,36 @@ Not included (intentionally excluded): large/external binaries (`OpenWhispr-*.Ap
 | `nvidia` (dGPU-only) | `nvidia-open` | None | Skipped | `nvidia-{suspend,resume,hibernate}.service` only |
 | `none` (VM / low-end / unknown) | None | None | Skipped | Skipped |
 
+## Updating an Already-Installed PC
+
+To pull and apply **only** new changes (rebuilding `va-wall` if its source changed, skipping already-installed files/packages, and preserving your local edits and active theme):
+
+```bash
+cd ~/caelestia-dotfiles
+git pull
+
+# Using caelestia-setup (recommended — strictly idempotent)
+cd installer
+cargo build --release
+./target/release/caelestia-setup install \
+  --profile full \
+  --skip-packages --skip-system --skip-dconf --skip-wallpapers \
+  --download-starter-videos \
+  --yes
+systemctl --user restart va-wall.service
+```
+
+*(Replace `--profile full` with `workstation` / `low-end` / `minimal` as needed, or omit `--download-starter-videos` if you already have live wallpapers — if the folder already has videos, it skips silently anyway.)*
+
+Using `install.sh` instead:
+
+```bash
+cd ~/caelestia-dotfiles
+git pull
+./install.sh --skip-packages --skip-system --skip-dconf --skip-wallpapers --download-starter-videos --yes
+systemctl --user restart va-wall.service
+```
+
 ## Post-Install Notes
 
 - **OpenWhispr**: place `OpenWhispr-*.AppImage` (`chmod +x`) in `~/Downloads/` (or pass `--openwhispr-appimage PATH`), and add your user to `input` (`sudo usermod -aG input "$USER"`) for Wayland paste.
