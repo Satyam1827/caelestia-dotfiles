@@ -193,6 +193,10 @@ pub enum Commands {
         /// Overwrite existing Caelestia theme state (scheme.json, sequences.txt, state.json)
         #[arg(long)]
         force_theme: bool,
+
+        /// Download starter live video wallpapers (~179 MB) if live wallpaper folder is empty
+        #[arg(long)]
+        download_starter_videos: bool,
     },
 
     /// Show installed components, local config drift, and backup history

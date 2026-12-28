@@ -15,8 +15,8 @@ use crate::detect::SystemReport;
 use crate::detect::hardware::command_exists;
 use crate::error::Result;
 use crate::optional_apps::{
-    download_openwhispr_appimage, install_isle_extension, install_opencode_package,
-    install_openwhispr_helper, install_va_wall,
+    download_openwhispr_appimage, download_starter_videos, install_isle_extension,
+    install_opencode_package, install_openwhispr_helper, install_va_wall,
 };
 use crate::planner::{InstallPlan, StepAction};
 use crate::services::{
@@ -201,6 +201,13 @@ where
                 &mut state,
                 prefs.dry_run,
             ),
+            StepAction::DownloadStarterVideos => {
+                if let Some(url) = manifest.meta.starter_videos_url.as_deref() {
+                    download_starter_videos(url, &prefs.live_wallpaper_dir, prefs.dry_run)
+                } else {
+                    Ok("No starter video URL configured".into())
+                }
+            }
             StepAction::BuildVaWall => {
                 let output_name = if prefs.va_wall_output.is_empty() {
                     report

@@ -31,6 +31,8 @@ pub struct ManifestMeta {
     pub default_gnome_wallpaper: String,
     pub default_caelestia_wallpaper: String,
     pub fallback_background: String,
+    #[serde(default)]
+    pub starter_videos_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -291,6 +293,7 @@ pub struct UserPreferences {
     pub preserve_local_changes: bool,
     pub rebuild_va_wall: bool,
     pub force_theme: bool,
+    pub download_starter_videos: bool,
     pub skip_packages: bool,
     pub skip_system: bool,
     pub skip_dconf: bool,
@@ -319,6 +322,7 @@ impl UserPreferences {
             preserve_local_changes: true,
             rebuild_va_wall: false,
             force_theme: false,
+            download_starter_videos: false,
             skip_packages: false,
             skip_system: false,
             skip_dconf: false,

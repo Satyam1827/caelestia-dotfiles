@@ -147,6 +147,7 @@ fn run() -> error::Result<()> {
             overwrite_local,
             rebuild_va_wall,
             force_theme,
+            download_starter_videos,
         }) => {
             let prof = profiles
                 .iter()
@@ -195,6 +196,7 @@ fn run() -> error::Result<()> {
             prefs.preserve_local_changes = !overwrite_local;
             prefs.rebuild_va_wall = rebuild_va_wall;
             prefs.force_theme = force_theme;
+            prefs.download_starter_videos = download_starter_videos;
 
             let selected: BTreeSet<String> = prof.components.iter().cloned().collect();
             let plan = build_plan(&repo_root, &manifest, &prof.id, &selected, &report, &prefs)?;

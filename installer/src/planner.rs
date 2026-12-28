@@ -20,6 +20,7 @@ pub enum StepAction {
     DeployConfigs { component_id: String, paths: Vec<String> },
     ApplyGpuHelpers,
     ApplyPersonalFiles,
+    DownloadStarterVideos,
     BuildVaWall,
     InstallOpenWhisprHelper,
     DownloadOpenWhisprApp,
@@ -375,6 +376,31 @@ pub fn build_plan(
     }
 
     if has("va_wall") {
+        let existing_vids =
+            crate::detect::environment::count_media_files(&prefs.live_wallpaper_dir, false);
+        let skip_dl = if existing_vids > 0 {
+            Some(format!(
+                "{existing_vids} video(s) already present in {}",
+                prefs.live_wallpaper_dir.display()
+            ))
+        } else if !prefs.download_starter_videos {
+            Some("opt-in not selected (--download-starter-videos)".into())
+        } else if manifest.meta.starter_videos_url.is_none() {
+            Some("no starter_videos_url configured".into())
+        } else {
+            None
+        };
+        steps.push(PlanStep {
+            id: "va_wall_starter_videos".into(),
+            label: format!(
+                "Download starter live videos (~179 MB -> {})",
+                prefs.live_wallpaper_dir.display()
+            ),
+            component_id: "va_wall".into(),
+            privilege: Privilege::User,
+            action: StepAction::DownloadStarterVideos,
+            skip_reason: skip_dl,
+        });
         steps.push(PlanStep {
             id: "va_wall_build".into(),
             label: "Build & enable va-wall v0.9.0 (Intel VA-API live wallpapers)".into(),

@@ -90,6 +90,7 @@ pub const PREF_ITEMS: &[&str] = &[
     "Static Wallpapers Mode",
     "Static Wallpaper Path",
     "Live Video Wallpaper Path",
+    "Download Starter Videos (~179M)",
     "va-wall Monitor Output",
     "Default Browser",
     "OpenWhispr AppImage Path",
@@ -236,26 +237,34 @@ impl App {
             3 => self.prefs.wallpaper_action.as_str().to_string(),
             4 => self.prefs.wallpaper_dir.display().to_string(),
             5 => self.prefs.live_wallpaper_dir.display().to_string(),
-            6 => if self.prefs.va_wall_output.is_empty() {
+            6 => {
+                let n = crate::detect::environment::count_media_files(&self.prefs.live_wallpaper_dir, false);
+                if n > 0 {
+                    format!("skip ({n} video(s) present)")
+                } else {
+                    bool_label(self.prefs.download_starter_videos)
+                }
+            }
+            7 => if self.prefs.va_wall_output.is_empty() {
                 "(auto)".into()
             } else {
                 self.prefs.va_wall_output.clone()
             },
-            7 => self.prefs.browser.as_str().to_string(),
-            8 => self
+            8 => self.prefs.browser.as_str().to_string(),
+            9 => self
                 .prefs
                 .openwhispr_appimage
                 .as_ref()
                 .map(|p| p.display().to_string())
                 .unwrap_or_else(|| "(auto / not set)".into()),
-            9 => bool_label(self.prefs.add_input_group),
-            10 => bool_label(self.prefs.enable_location_timer),
-            11 => self.prefs.git_mode.as_str().to_string(),
-            12 => if self.prefs.git_name.is_empty() { "(unset)".into() } else { self.prefs.git_name.clone() },
-            13 => if self.prefs.git_email.is_empty() { "(unset)".into() } else { self.prefs.git_email.clone() },
-            14 => self.prefs.face_mode.as_str().to_string(),
-            15 => bool_label(self.prefs.preserve_local_changes),
-            16 => bool_label(self.prefs.dry_run),
+            10 => bool_label(self.prefs.add_input_group),
+            11 => bool_label(self.prefs.enable_location_timer),
+            12 => self.prefs.git_mode.as_str().to_string(),
+            13 => if self.prefs.git_name.is_empty() { "(unset)".into() } else { self.prefs.git_name.clone() },
+            14 => if self.prefs.git_email.is_empty() { "(unset)".into() } else { self.prefs.git_email.clone() },
+            15 => self.prefs.face_mode.as_str().to_string(),
+            16 => bool_label(self.prefs.preserve_local_changes),
+            17 => bool_label(self.prefs.dry_run),
             _ => String::new(),
         }
     }
@@ -280,24 +289,25 @@ impl App {
                 let pos = order.iter().position(|w| *w == self.prefs.wallpaper_action).unwrap_or(0) as i32;
                 self.prefs.wallpaper_action = order[(pos + dir).rem_euclid(order.len() as i32) as usize];
             }
-            4 | 5 | 6 | 8 | 12 | 13 => {
+            4 | 5 | 7 | 9 | 13 | 14 => {
                 self.edit_buf = match self.pref_idx {
                     4 => self.prefs.wallpaper_dir.display().to_string(),
                     5 => self.prefs.live_wallpaper_dir.display().to_string(),
-                    6 => self.prefs.va_wall_output.clone(),
-                    8 => self
+                    7 => self.prefs.va_wall_output.clone(),
+                    9 => self
                         .prefs
                         .openwhispr_appimage
                         .as_ref()
                         .map(|p| p.display().to_string())
                         .unwrap_or_default(),
-                    12 => self.prefs.git_name.clone(),
-                    13 => self.prefs.git_email.clone(),
+                    13 => self.prefs.git_name.clone(),
+                    14 => self.prefs.git_email.clone(),
                     _ => String::new(),
                 };
                 self.editing_text = true;
             }
-            7 => {
+            6 => self.prefs.download_starter_videos = !self.prefs.download_starter_videos,
+            8 => {
                 let order = [
                     BrowserChoice::Keep,
                     BrowserChoice::Zen,
@@ -307,9 +317,9 @@ impl App {
                 let pos = order.iter().position(|b| *b == self.prefs.browser).unwrap_or(0) as i32;
                 self.prefs.browser = order[(pos + dir).rem_euclid(order.len() as i32) as usize];
             }
-            9 => self.prefs.add_input_group = !self.prefs.add_input_group,
-            10 => self.prefs.enable_location_timer = !self.prefs.enable_location_timer,
-            11 => {
+            10 => self.prefs.add_input_group = !self.prefs.add_input_group,
+            11 => self.prefs.enable_location_timer = !self.prefs.enable_location_timer,
+            12 => {
                 let order = [
                     PersonalFileMode::Skip,
                     PersonalFileMode::Custom,
@@ -318,7 +328,7 @@ impl App {
                 let pos = order.iter().position(|m| *m == self.prefs.git_mode).unwrap_or(0) as i32;
                 self.prefs.git_mode = order[(pos + dir).rem_euclid(order.len() as i32) as usize];
             }
-            14 => {
+            15 => {
                 let order = [
                     PersonalFileMode::Skip,
                     PersonalFileMode::Repo,
@@ -326,8 +336,8 @@ impl App {
                 let pos = order.iter().position(|m| *m == self.prefs.face_mode).unwrap_or(0) as i32;
                 self.prefs.face_mode = order[(pos + dir).rem_euclid(order.len() as i32) as usize];
             }
-            15 => self.prefs.preserve_local_changes = !self.prefs.preserve_local_changes,
-            16 => self.prefs.dry_run = !self.prefs.dry_run,
+            16 => self.prefs.preserve_local_changes = !self.prefs.preserve_local_changes,
+            17 => self.prefs.dry_run = !self.prefs.dry_run,
             _ => {}
         }
     }
@@ -345,16 +355,16 @@ impl App {
                     self.prefs.live_wallpaper_dir = expand_tilde(&val, &self.target_home);
                 }
             }
-            6 => self.prefs.va_wall_output = val,
-            8 => {
+            7 => self.prefs.va_wall_output = val,
+            9 => {
                 self.prefs.openwhispr_appimage = if val.is_empty() {
                     None
                 } else {
                     Some(expand_tilde(&val, &self.target_home))
                 };
             }
-            12 => self.prefs.git_name = val,
-            13 => self.prefs.git_email = val,
+            13 => self.prefs.git_name = val,
+            14 => self.prefs.git_email = val,
             _ => {}
         }
         self.editing_text = false;

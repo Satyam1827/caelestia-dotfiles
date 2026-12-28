@@ -262,3 +262,36 @@ fn strict_idempotency_second_run_is_noop() {
 
     let _ = fs::remove_dir_all(&home);
 }
+
+#[test]
+fn starter_videos_skipped_when_folder_already_has_video() {
+    let home = make_temp_home("starter-skip");
+    let vids = home.join("Videos/Wallpapers");
+    fs::create_dir_all(&vids).unwrap();
+    fs::write(vids.join("existing.mp4"), b"dummy").unwrap();
+
+    let out = run_setup(
+        &home,
+        &[
+            "plan",
+            "--profile",
+            "full",
+            "--gpu-mode",
+            "intel",
+            "--skip-packages",
+            "--json",
+        ],
+    );
+    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let step = val["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "va_wall_starter_videos")
+        .expect("starter videos step present");
+    let reason = step["skip_reason"].as_str().unwrap_or("");
+    assert!(reason.contains("already present"), "unexpected skip_reason: {reason}");
+
+    let _ = fs::remove_dir_all(&home);
+}

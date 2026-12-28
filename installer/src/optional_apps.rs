@@ -348,3 +348,54 @@ pub fn install_opencode_package(dry_run: bool) -> Result<String> {
         Ok("opencode install failed; continuing".to_string())
     }
 }
+
+/// Strictly idempotent starter live video downloader (~179 MB GitHub Release tarball).
+/// Skips silently if `live_wallpaper_dir` already contains at least one video file.
+pub fn download_starter_videos(
+    url: &str,
+    live_wallpaper_dir: &Path,
+    dry_run: bool,
+) -> Result<String> {
+    let existing = crate::detect::environment::count_media_files(live_wallpaper_dir, false);
+    if existing > 0 {
+        return Ok(format!(
+            "Skipped starter videos ({existing} video(s) already in {})",
+            live_wallpaper_dir.display()
+        ));
+    }
+    if dry_run {
+        return Ok(format!(
+            "[dry-run] would download starter videos from {url} -> {}",
+            live_wallpaper_dir.display()
+        ));
+    }
+    if !command_exists("curl") || !command_exists("tar") {
+        return Ok("Skipped starter videos: curl or tar not found".to_string());
+    }
+    fs::create_dir_all(live_wallpaper_dir)?;
+    let tmp_tar = std::env::temp_dir().join(format!("starter-videos-{}.tar.gz", std::process::id()));
+    let status = Command::new("curl")
+        .args(["-fL", "--progress-bar", url, "-o"])
+        .arg(&tmp_tar)
+        .status()?;
+    if !status.success() {
+        let _ = fs::remove_file(&tmp_tar);
+        return Ok("Starter video download failed; continuing without sample videos".to_string());
+    }
+    let extracted = Command::new("tar")
+        .arg("-xzf")
+        .arg(&tmp_tar)
+        .arg("-C")
+        .arg(live_wallpaper_dir)
+        .status()?;
+    let _ = fs::remove_file(&tmp_tar);
+    if extracted.success() {
+        let count = crate::detect::environment::count_media_files(live_wallpaper_dir, false);
+        Ok(format!(
+            "Downloaded & extracted {count} starter video(s) to {}",
+            live_wallpaper_dir.display()
+        ))
+    } else {
+        Ok("Failed to extract starter-videos.tar.gz; continuing".to_string())
+    }
+}

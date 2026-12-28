@@ -3,6 +3,7 @@ set -euo pipefail
 
 REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 WALLPAPER_REPO="https://github.com/mylinuxforwork/wallpaper.git"
+STARTER_VIDEOS_URL="https://github.com/Satyam1827/caelestia-dotfiles/releases/download/wallpapers-v1/starter-videos.tar.gz"
 DEFAULT_STATIC_WALLPAPER_DIR="$HOME/backgrounds/wallpaper"
 DEFAULT_LIVE_WALLPAPER_DIR="$HOME/Videos/Wallpapers"
 FALLBACK_BG_NAME="2026-07-08-21-53-11-wallhaven-q2klwq.jpg"
@@ -23,6 +24,7 @@ OPENWHISPR_APPIMAGE=""
 INSTALL_ISLE=0
 INSTALL_OPENWHISPR=0
 INSTALL_OPENCODE=0
+DOWNLOAD_STARTER_VIDEOS=0
 ADD_INPUT_GROUP=0
 ENABLE_LOCATION=0
 GPU_MODE="auto"       # auto | none | intel | amd | nvidia | hybrid-intel-nvidia
@@ -96,6 +98,7 @@ Options:
   --va-wall-output NAME      Target monitor output for va-wall (e.g. eDP-1, HDMI-A-1)
   --with-va-wall             Force building/installing va-wall (Intel VA-API)
   --skip-va-wall             Skip building/installing va-wall
+  --download-starter-videos  Download starter live videos (~179 MB) if folder is empty
   --openwhispr-appimage PATH Path to OpenWhispr-*.AppImage
   --skip-openwhispr          Skip OpenWhispr helper, keybinds, desktop entries, udev rule
   --install-openwhispr       Download latest OpenWhispr AppImage from GitHub Releases
@@ -154,6 +157,7 @@ while [ "$#" -gt 0 ]; do
             BROWSER_MODE="${1#*=}"; EXPLICIT_BROWSER=1 ;;
         --with-va-wall) VA_WALL_MODE="on"; EXPLICIT_VA_WALL_MODE=1 ;;
         --skip-va-wall) VA_WALL_MODE="off"; EXPLICIT_VA_WALL_MODE=1 ;;
+        --download-starter-videos) DOWNLOAD_STARTER_VIDEOS=1 ;;
         --skip-openwhispr) SKIP_OPENWHISPR=1; EXPLICIT_SKIP_OPENWHISPR=1 ;;
         --install-openwhispr) INSTALL_OPENWHISPR=1 ;;
         --add-input-group) ADD_INPUT_GROUP=1 ;;
@@ -526,6 +530,13 @@ run_wizard() {
         if [ "$VA_WALL_MODE" = "on" ] && [ "$EXPLICIT_LIVE_WALLPAPER_DIR" -eq 0 ]; then
             prompt_path "Folder for live video wallpapers (.mp4/.mkv/.webm):" "$LIVE_WALLPAPER_DIR" "dir" "videos" "yes"
             LIVE_WALLPAPER_DIR="$PROMPTED_PATH"
+        fi
+
+        if [ "$VA_WALL_MODE" = "on" ] && [ "$(count_videos "$LIVE_WALLPAPER_DIR")" -eq 0 ] && [ "$DOWNLOAD_STARTER_VIDEOS" -eq 0 ]; then
+            printf '  %sSource: %s (~179 MB: cozy cat, cozy store, anime girl)%s\n' "$C_DIM" "$STARTER_VIDEOS_URL" "$C_RESET"
+            if prompt_yes_no "No videos in $LIVE_WALLPAPER_DIR. Download starter live videos now?" "n"; then
+                DOWNLOAD_STARTER_VIDEOS=1
+            fi
         fi
 
         if [ "$VA_WALL_MODE" = "on" ] && [ "${#DETECTED_OUTPUTS[@]}" -gt 1 ]; then
@@ -1175,6 +1186,23 @@ install_va_wall() {
     fi
 
     mkdir -p "$LIVE_WALLPAPER_DIR"
+    if [ "$DOWNLOAD_STARTER_VIDEOS" -eq 1 ]; then
+        if [ "$(count_videos "$LIVE_WALLPAPER_DIR")" -gt 0 ]; then
+            info "Starter videos skipped (folder already has video files)"
+        elif command -v curl >/dev/null 2>&1 && command -v tar >/dev/null 2>&1; then
+            log "Downloading starter live videos (~179 MB) into $LIVE_WALLPAPER_DIR"
+            local tmp_tar
+            tmp_tar="$(mktemp --suffix=.tar.gz)"
+            if curl -fL --progress-bar "$STARTER_VIDEOS_URL" -o "$tmp_tar"; then
+                tar -xzf "$tmp_tar" -C "$LIVE_WALLPAPER_DIR" || warn "failed to extract starter videos"
+            else
+                warn "starter video download failed; continuing without sample videos"
+            fi
+            rm -f "$tmp_tar"
+        else
+            warn "curl or tar missing; skipping starter videos"
+        fi
+    fi
     install_template_file "$REPO_DIR/assets/va-wall-extra/config.conf" ".config/va-wall/config.conf" 644
     python3 - "$HOME/.config/va-wall/config.conf" "$LIVE_WALLPAPER_DIR" "$VA_WALL_OUTPUT" <<'PY'
 import re, sys

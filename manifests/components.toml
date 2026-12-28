@@ -8,6 +8,7 @@ wallpaper_repo = "https://github.com/mylinuxforwork/wallpaper.git"
 default_gnome_wallpaper = "city-rain.png"
 default_caelestia_wallpaper = "symmetry-in-the-stillness.jpg"
 fallback_background = "assets/backgrounds/2026-07-08-21-53-11-wallhaven-q2klwq.jpg"
+starter_videos_url = "https://github.com/Satyam1827/caelestia-dotfiles/releases/download/wallpapers-v1/starter-videos.tar.gz"
 
 [[components]]
 id = "core_packages"
