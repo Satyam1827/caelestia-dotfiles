@@ -55,6 +55,7 @@ cargo build --release
 caelestia-setup detect [--json]                    # Inspect hardware, OS, packages, existing apps
 caelestia-setup plan --profile workstation         # Preview resolved plan & skip/update decisions
 caelestia-setup install --profile full [--dry-run] # Run profile (use --yes for unattended)
+caelestia-setup install --profile full --download-starter-videos # Fetch 3 starter videos if folder empty
 caelestia-setup status [--json]                    # Installed state, drift, backups
 caelestia-setup update --check [--fetch]           # Check upstream updates & local edits
 caelestia-setup update --yes                       # Apply updates while preserving local edits

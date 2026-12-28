@@ -54,6 +54,7 @@ Do not run as root. When launched in a terminal without `-y`/`--yes`, `install.s
 | `--live-wallpaper-dir PATH` | Video wallpaper folder for `va-wall` (default: `~/Videos/Wallpapers`) |
 | `--va-wall-output NAME` | Target monitor output for `va-wall` (auto-detected if omitted) |
 | `--with-va-wall` / `--skip-va-wall` | Force enable/disable building `va-wall` |
+| `--download-starter-videos` | Opt in to downloading starter live videos (~179 MB) when folder is empty |
 | `--openwhispr-appimage PATH` | Path to `OpenWhispr-*.AppImage` |
 | `--skip-openwhispr` | Skip OpenWhispr helper, keybinds, desktop entries, and udev rule |
 | `--install-openwhispr` | Opt in to downloading the latest `OpenWhispr` AppImage from GitHub Releases |
