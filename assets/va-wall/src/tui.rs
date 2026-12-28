@@ -584,6 +584,34 @@ fn service_is_active() -> bool {
         .unwrap_or(false)
 }
 
+fn save_wallpaper_dir_offline(dir: &Path) -> String {
+    let mut cfg = crate::config::load_config();
+    cfg.wallpaper_dir = dir.to_path_buf();
+    crate::config::save_config(&cfg);
+    format!(
+        "saved folder -> {} (press s/S to start va-wall)",
+        dir.display()
+    )
+}
+
+fn apply_folder_choice(chosen: &str, dstate: DaemonState) -> (bool, String) {
+    if dstate == DaemonState::Online || dstate == DaemonState::WaitingForDir {
+        let resp = send_command(&format!("dir {chosen}"))
+            .unwrap_or_else(|e| e)
+            .trim()
+            .to_string();
+        if resp.starts_with("folder ->") {
+            return (true, resp);
+        }
+        // Fallback if daemon rejected or disconnected
+        if resp.contains("no video files") {
+            return (false, resp);
+        }
+    }
+    let msg = save_wallpaper_dir_offline(Path::new(chosen));
+    (true, msg)
+}
+
 fn start_daemon_and_wait() -> String {
     match Command::new("systemctl")
         .args(["--user", "start", "va-wall.service"])
@@ -1172,20 +1200,20 @@ pub fn run_tui() -> i32 {
         let win_hint = format!(
             "1-4 tabs │ a allow({g_cfps}) │ b block(0) │ t block-title │ K stop bg │ Q stop&exit │ q exit"
         );
-        let hints = if dstate == DaemonState::Stopped {
-            "s/S/Enter start daemon in background │ q close TUI"
-        } else if dstate == DaemonState::Busy {
-            "Starting va-wall… wait a second │ K stop bg │ q close TUI"
-        } else if dstate == DaemonState::WaitingForDir {
-            "s/S/r retry folder │ D pick folder │ K stop bg │ Q stop&exit │ q exit"
-        } else if browser.is_some() {
+        let hints = if browser.is_some() {
             "↑↓/jk move │ Enter open subdir │ u/Space USE THIS FOLDER │ / type path │ Esc cancel"
+        } else if dstate == DaemonState::Stopped {
+            "1-4 tabs │ d/D pick folder │ s/S/Enter start daemon │ q close TUI"
+        } else if dstate == DaemonState::Busy {
+            "1-4 tabs │ d/D pick folder │ K stop bg │ Q stop&exit │ q close TUI"
+        } else if dstate == DaemonState::WaitingForDir {
+            "1-4 tabs │ s/S/r retry │ d/D pick folder │ K stop bg │ Q stop&exit │ q exit"
         } else {
             match tab {
-                Tab::Playlist => "1-4 tabs │ Enter play │ c FPS │ x/X excl │ D dir │ K stop bg │ Q stop&exit │ q exit",
+                Tab::Playlist => "1-4 tabs │ Enter play │ c FPS │ x/X excl │ d/D dir │ K stop bg │ Q stop&exit │ q exit",
                 Tab::Windows => win_hint.as_str(),
-                Tab::Settings => "1-4 tabs │ ←→ cycle │ e/Enter/digits edit │ K stop bg │ Q stop&exit │ q exit",
-                Tab::Color => "1-4 tabs │ ←→ adjust │ e/Enter/digits exact │ R reset │ K stop bg │ Q stop&exit │ q exit",
+                Tab::Settings => "1-4 tabs │ ←→ cycle │ e/Enter/digits edit │ d/D dir │ K stop bg │ Q stop&exit │ q exit",
+                Tab::Color => "1-4 tabs │ ←→ adjust │ e/Enter/digits exact │ R reset │ d/D dir │ K stop bg │ Q stop&exit │ q exit",
             }
         };
         frame.push_str("\x1b[38;5;111m└─ \x1b[2;37m");
@@ -1328,11 +1356,8 @@ pub fn run_tui() -> i32 {
                         }
                         PromptKind::DirPath => {
                             if !raw.is_empty() {
-                                let resp = send_command(&format!("dir {raw}"))
-                                    .unwrap_or_else(|e| e)
-                                    .trim()
-                                    .to_string();
-                                if resp.starts_with("folder ->") {
+                                let (close, resp) = apply_folder_choice(&raw, dstate);
+                                if close {
                                     browser = None;
                                     pl_sel = 0;
                                     pl_scroll = 0;
@@ -1372,11 +1397,8 @@ pub fn run_tui() -> i32 {
                 }
                 Key::Char('u') | Key::Char('s') | Key::Char(' ') => {
                     let chosen = fb.cwd.display().to_string();
-                    let resp = send_command(&format!("dir {chosen}"))
-                        .unwrap_or_else(|e| e)
-                        .trim()
-                        .to_string();
-                    if resp.starts_with("folder ->") {
+                    let (close, resp) = apply_folder_choice(&chosen, dstate);
+                    if close {
                         browser = None;
                         pl_sel = 0;
                         pl_scroll = 0;
@@ -1392,7 +1414,34 @@ pub fn run_tui() -> i32 {
             continue;
         }
 
-        // When daemon is stopped or busy starting, handle keys cleanly without sending raw IPC errors
+        // Always allow tab switching & folder picking regardless of daemon state
+        match key {
+            Key::Char('1') => { tab = Tab::Playlist; continue; }
+            Key::Char('2') => { tab = Tab::Windows; continue; }
+            Key::Char('3') => { tab = Tab::Settings; continue; }
+            Key::Char('4') => { tab = Tab::Color; continue; }
+            Key::Tab => {
+                tab = match tab {
+                    Tab::Playlist => Tab::Windows,
+                    Tab::Windows => Tab::Settings,
+                    Tab::Settings => Tab::Color,
+                    Tab::Color => Tab::Playlist,
+                };
+                continue;
+            }
+            Key::Char('d') | Key::Char('D') => {
+                let start = if !wp_dir.is_empty() {
+                    PathBuf::from(wp_dir)
+                } else {
+                    crate::config::load_config().wallpaper_dir
+                };
+                browser = Some(FolderBrowser::open(&start));
+                continue;
+            }
+            _ => {}
+        }
+
+        // When daemon is stopped or busy starting, handle remaining keys cleanly
         if dstate == DaemonState::Stopped {
             match key {
                 Key::Eof | Key::Char('q') | Key::Char('Q') | Key::Esc => break,
@@ -1401,7 +1450,7 @@ pub fn run_tui() -> i32 {
                 }
                 Key::None => {}
                 _ => {
-                    toast = "Daemon is stopped — press s/S (or Enter) to start in background".into();
+                    toast = "Daemon stopped — 1-4 tabs, d/D folder picker, s/S start, q quit".into();
                 }
             }
             continue;
@@ -1423,7 +1472,7 @@ pub fn run_tui() -> i32 {
                 }
                 Key::None => {}
                 _ => {
-                    toast = "va-wall is starting / loading video… please wait a moment".into();
+                    toast = "va-wall starting… 1-4 tabs, d/D pick folder, K stop, q quit".into();
                 }
             }
             continue;
@@ -1451,18 +1500,6 @@ pub fn run_tui() -> i32 {
                     .status();
                 let _ = send_command("quit");
                 toast = "Stopped background daemon — press s/S to start it again".into();
-            }
-            Key::Char('1') => tab = Tab::Playlist,
-            Key::Char('2') => tab = Tab::Windows,
-            Key::Char('3') => tab = Tab::Settings,
-            Key::Char('4') => tab = Tab::Color,
-            Key::Tab => {
-                tab = match tab {
-                    Tab::Playlist => Tab::Windows,
-                    Tab::Windows => Tab::Settings,
-                    Tab::Settings => Tab::Color,
-                    Tab::Color => Tab::Playlist,
-                };
             }
             Key::Char(' ') => {
                 toast = send_command("toggle").unwrap_or_else(|e| e).trim().to_string();
@@ -1497,9 +1534,6 @@ pub fn run_tui() -> i32 {
             }
             Key::Char('o') if tab == Tab::Playlist => {
                 toast = send_command("fav-only").unwrap_or_else(|e| e).trim().to_string();
-            }
-            Key::Char('D') if tab == Tab::Playlist => {
-                browser = Some(FolderBrowser::open(Path::new(wp_dir)));
             }
             Key::Char('X') if tab == Tab::Playlist => {
                 show_excluded = !show_excluded;
