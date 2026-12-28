@@ -82,12 +82,18 @@ pub fn deploy_file_checked(
 }
 
 /// Deploy a file or directory tree from `repo_root/home/<rel>` to `<target_home>/<rel>`.
+/// Files that need personalized content (e.g. `shell.json`, `next-wallpaper`,
+/// `gtk-3.0/bookmarks`) are transformed inline before SHA-256 comparison so
+/// repeat runs never cause hash mismatch loops or spurious backups.
+#[allow(clippy::too_many_arguments)]
 pub fn deploy_home_rel(
     repo_root: &Path,
     target_home: &Path,
     rel: &str,
     username: &str,
     preserve_local: bool,
+    va_wall_enabled: bool,
+    wallpaper_dir: &Path,
     backup: &mut BackupSession,
     state: &mut InstallState,
     dry_run: bool,
@@ -99,14 +105,15 @@ pub fn deploy_home_rel(
     let mut results = Vec::new();
     if src.is_file() {
         let mode = file_mode(&src);
-        let outcome = deploy_file_checked(
+        let outcome = deploy_with_inline_transform(
             &src,
             &target_home.join(rel),
             rel,
             mode,
             target_home,
             username,
-            None,
+            va_wall_enabled,
+            wallpaper_dir,
             preserve_local,
             backup,
             state,
@@ -131,14 +138,15 @@ pub fn deploy_home_rel(
             } else {
                 file_mode(entry.path())
             };
-            let outcome = deploy_file_checked(
+            let outcome = deploy_with_inline_transform(
                 entry.path(),
                 &target_home.join(&sub_rel),
                 &sub_rel,
                 mode,
                 target_home,
                 username,
-                None,
+                va_wall_enabled,
+                wallpaper_dir,
                 preserve_local,
                 backup,
                 state,
@@ -150,22 +158,94 @@ pub fn deploy_home_rel(
     Ok(results)
 }
 
-/// Apply special personalization for `shell.json` (strip `va-wall` action when disabled).
-pub fn personalize_shell_json(
+#[allow(clippy::too_many_arguments)]
+fn deploy_with_inline_transform(
+    src: &Path,
+    dst: &Path,
+    rel_path: &str,
+    mode: Option<u32>,
     target_home: &Path,
     username: &str,
     va_wall_enabled: bool,
+    wallpaper_dir: &Path,
+    preserve_local: bool,
+    backup: &mut BackupSession,
+    state: &mut InstallState,
     dry_run: bool,
-) -> Result<()> {
-    let path = target_home.join(".config/caelestia/shell.json");
-    if !path.is_file() {
-        return Ok(());
+) -> Result<FileSyncOutcome> {
+    if rel_path == ".config/caelestia/shell.json" {
+        let tf = |s: &str| transform_shell_json(s, target_home, username, va_wall_enabled);
+        return deploy_file_checked(
+            src,
+            dst,
+            rel_path,
+            Some(0o600),
+            target_home,
+            username,
+            Some(&tf),
+            preserve_local,
+            backup,
+            state,
+            dry_run,
+        );
     }
-    let text = fs::read_to_string(&path).map_err(|source| SetupError::IoPath {
-        path: path.clone(),
-        source,
-    })?;
-    let mut val: serde_json::Value = serde_json::from_str(&text)?;
+    if rel_path == ".local/bin/next-wallpaper" {
+        let tf = |s: &str| transform_next_wallpaper(s, wallpaper_dir);
+        return deploy_file_checked(
+            src,
+            dst,
+            rel_path,
+            Some(0o755),
+            target_home,
+            username,
+            Some(&tf),
+            preserve_local,
+            backup,
+            state,
+            dry_run,
+        );
+    }
+    if rel_path == ".config/gtk-3.0/bookmarks" {
+        let home_s = target_home.to_string_lossy().to_string();
+        let tf = |s: &str| s.replace("/home/sachi", &home_s);
+        return deploy_file_checked(
+            src,
+            dst,
+            rel_path,
+            Some(0o644),
+            target_home,
+            username,
+            Some(&tf),
+            preserve_local,
+            backup,
+            state,
+            dry_run,
+        );
+    }
+    deploy_file_checked(
+        src,
+        dst,
+        rel_path,
+        mode,
+        target_home,
+        username,
+        None,
+        preserve_local,
+        backup,
+        state,
+        dry_run,
+    )
+}
+
+fn transform_shell_json(
+    text: &str,
+    target_home: &Path,
+    username: &str,
+    va_wall_enabled: bool,
+) -> String {
+    let Ok(mut val) = serde_json::from_str::<serde_json::Value>(text) else {
+        return text.to_string();
+    };
     let home_s = target_home.to_string_lossy();
     if let Some(actions) = val
         .get_mut("launcher")
@@ -188,26 +268,12 @@ pub fn personalize_shell_json(
             }
         }
     }
-    if !dry_run {
-        let out = serde_json::to_string_pretty(&val)?;
-        write_atomic(&path, format!("{out}\n").as_bytes(), Some(0o600))?;
-    }
-    Ok(())
+    serde_json::to_string_pretty(&val)
+        .map(|s| format!("{s}\n"))
+        .unwrap_or_else(|_| text.to_string())
 }
 
-pub fn apply_next_wallpaper_dir(
-    target_home: &Path,
-    wallpaper_dir: &Path,
-    dry_run: bool,
-) -> Result<()> {
-    let path = target_home.join(".local/bin/next-wallpaper");
-    if !path.is_file() || dry_run {
-        return Ok(());
-    }
-    let text = fs::read_to_string(&path).map_err(|source| SetupError::IoPath {
-        path: path.clone(),
-        source,
-    })?;
+fn transform_next_wallpaper(text: &str, wallpaper_dir: &Path) -> String {
     let mut out = Vec::new();
     let mut replaced = false;
     for line in text.lines() {
@@ -218,23 +284,7 @@ pub fn apply_next_wallpaper_dir(
             out.push(line.to_string());
         }
     }
-    write_atomic(&path, format!("{}\n", out.join("\n")).as_bytes(), Some(0o755))
-}
-
-pub fn apply_gtk_bookmarks(target_home: &Path, dry_run: bool) -> Result<()> {
-    let path = target_home.join(".config/gtk-3.0/bookmarks");
-    if !path.is_file() || dry_run {
-        return Ok(());
-    }
-    let text = fs::read_to_string(&path).map_err(|source| SetupError::IoPath {
-        path: path.clone(),
-        source,
-    })?;
-    let updated = text.replace("/home/sachi", &target_home.to_string_lossy());
-    if updated != text {
-        write_atomic(&path, updated.as_bytes(), Some(0o644))?;
-    }
-    Ok(())
+    format!("{}\n", out.join("\n"))
 }
 
 pub fn apply_browser_mime(
@@ -291,18 +341,24 @@ pub fn apply_browser_mime(
             out.push(line.to_string());
         }
     }
+    let rendered = format!("{}\n", out.join("\n"));
+    if dst.is_file() && fs::read_to_string(&dst).ok().as_deref() == Some(rendered.as_str()) {
+        return Ok(());
+    }
     backup.backup_rel(".config/mimeapps.list")?;
     if !dry_run {
-        write_atomic(&dst, format!("{}\n", out.join("\n")).as_bytes(), Some(0o644))?;
+        write_atomic(&dst, rendered.as_bytes(), Some(0o644))?;
     }
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn apply_gpu_helpers(
     repo_root: &Path,
     target_home: &Path,
     username: &str,
     gpu_mode: GpuMode,
+    preserve_local: bool,
     backup: &mut BackupSession,
     state: &mut InstallState,
     dry_run: bool,
@@ -318,7 +374,7 @@ pub fn apply_gpu_helpers(
                 target_home,
                 username,
                 None,
-                false,
+                preserve_local,
                 backup,
                 state,
                 dry_run,
@@ -333,7 +389,7 @@ pub fn apply_gpu_helpers(
                     target_home,
                     username,
                     None,
-                    false,
+                    preserve_local,
                     backup,
                     state,
                     dry_run,
@@ -347,7 +403,7 @@ pub fn apply_gpu_helpers(
                 target_home,
                 username,
                 None,
-                false,
+                preserve_local,
                 backup,
                 state,
                 dry_run,
@@ -360,7 +416,7 @@ pub fn apply_gpu_helpers(
                 target_home,
                 username,
                 None,
-                false,
+                preserve_local,
                 backup,
                 state,
                 dry_run,
@@ -377,7 +433,7 @@ pub fn apply_gpu_helpers(
                 target_home,
                 username,
                 None,
-                false,
+                preserve_local,
                 backup,
                 state,
                 dry_run,
@@ -429,7 +485,11 @@ fn tune_btop_conf(
             out.push(line.to_string());
         }
     }
-    write_atomic(&path, format!("{}\n", out.join("\n")).as_bytes(), Some(0o644))
+    let rendered = format!("{}\n", out.join("\n"));
+    if rendered != text {
+        write_atomic(&path, rendered.as_bytes(), Some(0o644))?;
+    }
+    Ok(())
 }
 
 pub fn apply_personal_files(
@@ -497,22 +557,18 @@ pub fn apply_personal_files(
 }
 
 pub fn apply_autostart(repo_root: &Path, target_home: &Path, dry_run: bool) -> Result<()> {
-    let clocks = repo_root.join("home/.config/autostart/org.gnome.clocks.desktop");
-    if clocks.is_file() && !dry_run {
-        let bytes = fs::read(&clocks)?;
-        write_atomic(
-            &target_home.join(".config/autostart/org.gnome.clocks.desktop"),
-            &bytes,
-            Some(0o644),
-        )?;
-    }
-    let fdm = repo_root.join("home/.config/autostart/FDM.desktop");
-    if Path::new("/opt/freedownloadmanager/fdm").is_file() && fdm.is_file() && !dry_run {
-        let bytes = fs::read(&fdm)?;
-        write_atomic(
+    write_if_changed(
+        &repo_root.join("home/.config/autostart/org.gnome.clocks.desktop"),
+        &target_home.join(".config/autostart/org.gnome.clocks.desktop"),
+        Some(0o644),
+        dry_run,
+    )?;
+    if Path::new("/opt/freedownloadmanager/fdm").is_file() {
+        write_if_changed(
+            &repo_root.join("home/.config/autostart/FDM.desktop"),
             &target_home.join(".config/autostart/FDM.desktop"),
-            &bytes,
             Some(0o644),
+            dry_run,
         )?;
     }
     Ok(())
@@ -529,7 +585,7 @@ pub fn apply_optional_desktop_entries(
         if src.is_file() {
             let text = fs::read_to_string(&src)?
                 .replace("__HOME__", &target_home.to_string_lossy());
-            write_atomic(
+            write_bytes_if_changed(
                 &target_home.join(".local/share/applications/agy.desktop"),
                 text.as_bytes(),
                 Some(0o644),
@@ -551,7 +607,7 @@ pub fn apply_optional_desktop_entries(
         if src.is_file() {
             let text = fs::read_to_string(&src)?
                 .replace("__OPENCODE_BIN__", &oc.to_string_lossy());
-            write_atomic(
+            write_bytes_if_changed(
                 &target_home.join(".local/share/applications/opencode.desktop"),
                 text.as_bytes(),
                 Some(0o644),
@@ -564,29 +620,42 @@ pub fn apply_optional_desktop_entries(
 pub fn apply_caelestia_state(
     repo_root: &Path,
     target_home: &Path,
+    force_theme: bool,
     backup: &mut BackupSession,
     dry_run: bool,
-) -> Result<()> {
+) -> Result<String> {
     let src_dir = repo_root.join("assets/caelestia-state");
     let dst_dir = target_home.join(".local/state/caelestia");
+    let (mut created, mut skipped) = (0usize, 0usize);
     for name in ["scheme.json", "sequences.txt", "state.json"] {
         let src = src_dir.join(name);
         if !src.is_file() {
             continue;
         }
+        let dst = dst_dir.join(name);
+        // Never clobber an active dynamic palette Caelestia generated unless --force-theme
+        if dst.is_file() && !force_theme {
+            skipped += 1;
+            continue;
+        }
+        let bytes = fs::read(&src)?;
+        if dst.is_file() && fs::read(&dst).ok().as_deref() == Some(bytes.as_slice()) {
+            skipped += 1;
+            continue;
+        }
         let rel = format!(".local/state/caelestia/{name}");
         backup.backup_rel(&rel)?;
         if !dry_run {
-            let bytes = fs::read(&src)?;
             let mode = if name == "scheme.json" {
                 Some(0o600)
             } else {
                 Some(0o644)
             };
-            write_atomic(&dst_dir.join(name), &bytes, mode)?;
+            write_atomic(&dst, &bytes, mode)?;
         }
+        created += 1;
     }
-    // Bundled fallback wallpaper asset
+    // Bundled fallback wallpaper asset (only if missing)
     let bg_src = repo_root.join("assets/backgrounds");
     if bg_src.is_dir() && !dry_run {
         for entry in WalkDir::new(&bg_src).max_depth(2).into_iter().flatten() {
@@ -601,7 +670,24 @@ pub fn apply_caelestia_state(
             }
         }
     }
+    Ok(format!("Theme state: {created} written, {skipped} preserved/up-to-date"))
+}
+
+fn write_if_changed(src: &Path, dst: &Path, mode: Option<u32>, dry_run: bool) -> Result<()> {
+    if !src.is_file() || dry_run {
+        return Ok(());
+    }
+    let bytes = fs::read(src)?;
+    write_bytes_if_changed(dst, &bytes, mode)?;
     Ok(())
+}
+
+pub fn write_bytes_if_changed(dst: &Path, bytes: &[u8], mode: Option<u32>) -> Result<bool> {
+    if dst.is_file() && fs::read(dst).ok().as_deref() == Some(bytes) {
+        return Ok(false);
+    }
+    write_atomic(dst, bytes, mode)?;
+    Ok(true)
 }
 
 pub fn write_atomic(dst: &Path, bytes: &[u8], mode: Option<u32>) -> Result<()> {

@@ -10,6 +10,13 @@ pub fn enable_user_unit(target_home: &Path, unit: &str, target: &str, dry_run: b
         .join(".config/systemd/user")
         .join(format!("{target}.wants"));
     let link = wants.join(unit);
+    let desired = format!("../{unit}");
+    // Already linked to exact target -> no-op
+    if fs::read_link(&link).ok().and_then(|p| p.to_str().map(String::from)).as_deref()
+        == Some(desired.as_str())
+    {
+        return Ok(());
+    }
     if dry_run {
         return Ok(());
     }
@@ -21,7 +28,7 @@ pub fn enable_user_unit(target_home: &Path, unit: &str, target: &str, dry_run: b
         let _ = fs::remove_file(&link);
     }
     #[cfg(unix)]
-    std::os::unix::fs::symlink(format!("../{unit}"), &link).map_err(|source| {
+    std::os::unix::fs::symlink(desired, &link).map_err(|source| {
         SetupError::IoPath {
             path: link,
             source,
@@ -63,37 +70,64 @@ pub fn system_services_for_gpu(gpu_mode: GpuMode) -> Vec<&'static str> {
 
 pub fn enable_system_services(gpu_mode: GpuMode, dry_run: bool) -> Result<String> {
     let svcs = system_services_for_gpu(gpu_mode);
+    let missing: Vec<&str> = svcs
+        .into_iter()
+        .filter(|s| {
+            !Command::new("systemctl")
+                .args(["is-enabled", "--quiet", s])
+                .status()
+                .map(|st| st.success())
+                .unwrap_or(false)
+        })
+        .collect();
+    if missing.is_empty() {
+        return Ok("All target system services already enabled (skipped sudo)".to_string());
+    }
     if dry_run {
-        return Ok(format!("[dry-run] would enable: {}", svcs.join(", ")));
+        return Ok(format!("[dry-run] would enable: {}", missing.join(", ")));
     }
     let status = Command::new("sudo")
         .arg("systemctl")
         .arg("enable")
-        .args(&svcs)
+        .args(&missing)
         .status()?;
     if !status.success() {
         return Err(SetupError::CommandFailed {
-            cmd: format!("sudo systemctl enable {}", svcs.join(" ")),
+            cmd: format!("sudo systemctl enable {}", missing.join(" ")),
             status: status.to_string(),
             stderr: String::new(),
         });
     }
-    let _ = Command::new("sudo")
-        .args([
-            "systemctl",
-            "start",
-            "bluetooth.service",
-            "NetworkManager.service",
-            "systemd-timesyncd.service",
-        ])
-        .status();
-    Ok(format!("Enabled: {}", svcs.join(", ")))
+    let startable: Vec<&str> = missing
+        .iter()
+        .copied()
+        .filter(|s| {
+            matches!(
+                *s,
+                "bluetooth.service" | "NetworkManager.service" | "systemd-timesyncd.service"
+            )
+        })
+        .collect();
+    if !startable.is_empty() {
+        let _ = Command::new("sudo")
+            .args(["systemctl", "start"])
+            .args(&startable)
+            .status();
+    }
+    Ok(format!("Enabled: {}", missing.join(", ")))
 }
 
 pub fn install_uinput_rule(repo_root: &Path, dry_run: bool) -> Result<String> {
     let src = repo_root.join("assets/udev/99-uinput.rules");
     if !src.is_file() {
         return Ok("uinput rule asset missing; skipped".to_string());
+    }
+    let dst = Path::new("/etc/udev/rules.d/99-uinput.rules");
+    if dst.is_file()
+        && let (Ok(sb), Ok(db)) = (fs::read(&src), fs::read(dst))
+        && sb == db
+    {
+        return Ok("/etc/udev/rules.d/99-uinput.rules already up to date (skipped sudo)".to_string());
     }
     if dry_run {
         return Ok("[dry-run] would install /etc/udev/rules.d/99-uinput.rules".to_string());

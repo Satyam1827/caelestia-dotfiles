@@ -185,6 +185,14 @@ pub enum Commands {
         /// Overwrite locally modified config files instead of preserving them
         #[arg(long)]
         overwrite_local: bool,
+
+        /// Force rebuilding va-wall even if source hash matches installed binary
+        #[arg(long)]
+        rebuild_va_wall: bool,
+
+        /// Overwrite existing Caelestia theme state (scheme.json, sequences.txt, state.json)
+        #[arg(long)]
+        force_theme: bool,
     },
 
     /// Show installed components, local config drift, and backup history

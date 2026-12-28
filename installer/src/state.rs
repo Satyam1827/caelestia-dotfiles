@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use walkdir::WalkDir;
 
 use crate::error::{Result, SetupError};
 
@@ -27,6 +28,36 @@ pub fn sha256_bytes(bytes: &[u8]) -> String {
         let _ = write!(&mut out, "{b:02x}");
     }
     out
+}
+
+/// Deterministic SHA-256 of a directory tree (sorted relative paths + file contents).
+pub fn sha256_dir(dir: &Path) -> Result<String> {
+    let mut files = Vec::new();
+    for entry in WalkDir::new(dir) {
+        let entry = entry.map_err(|e| SetupError::Io(std::io::Error::other(e.to_string())))?;
+        if entry.file_type().is_file() {
+            files.push(entry.path().to_path_buf());
+        }
+    }
+    files.sort();
+    let mut hasher = Sha256::new();
+    for path in files {
+        let rel = path
+            .strip_prefix(dir)
+            .map_err(|e| SetupError::Io(std::io::Error::other(e.to_string())))?;
+        hasher.update(rel.to_string_lossy().as_bytes());
+        hasher.update([0u8]);
+        let bytes = fs::read(&path).map_err(|source| SetupError::IoPath { path, source })?;
+        hasher.update(&bytes);
+        hasher.update([0u8]);
+    }
+    let digest = hasher.finalize();
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    Ok(out)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -52,6 +83,7 @@ pub struct InstallState {
     pub last_backup_id: Option<String>,
     pub last_repo_commit: Option<String>,
     pub last_run_at: Option<DateTime<Utc>>,
+    pub va_wall_source_hash: Option<String>,
     pub installed_components: Vec<String>,
     pub deployed_files: BTreeMap<String, DeployedFileRecord>,
     pub in_progress: bool,

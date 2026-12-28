@@ -35,8 +35,15 @@ pub struct BackupSession {
 impl BackupSession {
     pub fn new(home: &Path, reason: &str, dry_run: bool) -> Self {
         let now = Utc::now();
-        let id = format!("backup-{}", now.format("%Y%m%d-%H%M%S"));
-        let root = InstallState::backups_dir(home).join(&id);
+        let base_id = format!("backup-{}", now.format("%Y%m%d-%H%M%S-%3f"));
+        let backups_root = InstallState::backups_dir(home);
+        let mut id = base_id.clone();
+        let mut counter = 1u32;
+        while backups_root.join(&id).exists() {
+            id = format!("{base_id}-{counter}");
+            counter += 1;
+        }
+        let root = backups_root.join(&id);
         Self {
             id: id.clone(),
             root,

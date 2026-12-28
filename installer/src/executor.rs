@@ -9,9 +9,7 @@ use crate::backup::BackupSession;
 use crate::config::{ComponentManifest, UserPreferences, WallpaperAction};
 use crate::deploy::{
     FileSyncOutcome, apply_autostart, apply_browser_mime, apply_caelestia_state,
-    apply_gpu_helpers, apply_gtk_bookmarks, apply_next_wallpaper_dir,
-    apply_optional_desktop_entries, apply_personal_files, deploy_home_rel,
-    personalize_shell_json,
+    apply_gpu_helpers, apply_optional_desktop_entries, apply_personal_files, deploy_home_rel,
 };
 use crate::detect::SystemReport;
 use crate::detect::hardware::command_exists;
@@ -153,6 +151,8 @@ where
                         rel,
                         &username,
                         prefs.preserve_local_changes,
+                        va_wall_enabled,
+                        &prefs.wallpaper_dir,
                         &mut backup,
                         &mut state,
                         prefs.dry_run,
@@ -166,11 +166,7 @@ where
                         }
                     }
                 }
-                if component_id == "hyprland_caelestia" {
-                    personalize_shell_json(target_home, &username, va_wall_enabled, prefs.dry_run)?;
-                }
                 if component_id == "themes_appearance" {
-                    apply_gtk_bookmarks(target_home, prefs.dry_run)?;
                     apply_browser_mime(
                         repo_root,
                         target_home,
@@ -180,7 +176,6 @@ where
                     )?;
                 }
                 if component_id == "desktop_apps_configs" {
-                    apply_next_wallpaper_dir(target_home, &prefs.wallpaper_dir, prefs.dry_run)?;
                     apply_autostart(repo_root, target_home, prefs.dry_run)?;
                     apply_optional_desktop_entries(repo_root, target_home, prefs.dry_run)?;
                 }
@@ -189,15 +184,19 @@ where
                     counts.1, counts.2, counts.0, counts.3
                 ))
             }
-            StepAction::ApplyCaelestiaState => {
-                apply_caelestia_state(repo_root, target_home, &mut backup, prefs.dry_run)?;
-                Ok("Applied Caelestia theme state & fallback background".into())
-            }
+            StepAction::ApplyCaelestiaState => apply_caelestia_state(
+                repo_root,
+                target_home,
+                prefs.force_theme,
+                &mut backup,
+                prefs.dry_run,
+            ),
             StepAction::ApplyGpuHelpers => apply_gpu_helpers(
                 repo_root,
                 target_home,
                 &username,
                 plan.gpu_mode,
+                prefs.preserve_local_changes,
                 &mut backup,
                 &mut state,
                 prefs.dry_run,
@@ -219,6 +218,7 @@ where
                     &username,
                     &prefs.live_wallpaper_dir,
                     &output_name,
+                    prefs.rebuild_va_wall,
                     &mut backup,
                     &mut state,
                     prefs.dry_run,

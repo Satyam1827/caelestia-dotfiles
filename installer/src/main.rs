@@ -145,6 +145,8 @@ fn run() -> error::Result<()> {
             skip_system,
             skip_dconf,
             overwrite_local,
+            rebuild_va_wall,
+            force_theme,
         }) => {
             let prof = profiles
                 .iter()
@@ -191,6 +193,8 @@ fn run() -> error::Result<()> {
             prefs.skip_system = skip_system;
             prefs.skip_dconf = skip_dconf;
             prefs.preserve_local_changes = !overwrite_local;
+            prefs.rebuild_va_wall = rebuild_va_wall;
+            prefs.force_theme = force_theme;
 
             let selected: BTreeSet<String> = prof.components.iter().cloned().collect();
             let plan = build_plan(&repo_root, &manifest, &prof.id, &selected, &report, &prefs)?;

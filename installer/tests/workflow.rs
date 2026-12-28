@@ -96,12 +96,10 @@ fn dry_run_makes_no_writes() {
 #[test]
 fn full_lifecycle_install_verify_drift_update_rollback() {
     let home = make_temp_home("lifecycle");
-    // Pre-existing file to verify backup & restore
     let pre_kitty = home.join(".config/kitty/kitty.conf");
     fs::create_dir_all(pre_kitty.parent().unwrap()).unwrap();
     fs::write(&pre_kitty, "# original user kitty config\n").unwrap();
 
-    // 1. Fresh install (minimal, no sudo, safe fake home)
     let out = run_setup(
         &home,
         &[
@@ -122,7 +120,6 @@ fn full_lifecycle_install_verify_drift_update_rollback() {
     assert!(home.join(".config/caelestia/shell.json").is_file());
     assert!(home.join(".local/state/caelestia/scheme.json").is_file());
 
-    // 2. Verify passes with 0 failures
     let ver = run_setup(&home, &["verify", "--json"]);
     assert!(ver.status.success());
     let ver_json: serde_json::Value = serde_json::from_slice(&ver.stdout).unwrap();
@@ -134,7 +131,6 @@ fn full_lifecycle_install_verify_drift_update_rollback() {
         .count();
     assert_eq!(failed, 0, "verify had failures: {ver_json}");
 
-    // 3. Simulate local user edit -> check status & update preserves local edit
     let edited = home.join(".config/kitty/kitty.conf");
     fs::write(&edited, "# user custom edit\n").unwrap();
     let st = run_setup(&home, &["status", "--json"]);
@@ -146,7 +142,6 @@ fn full_lifecycle_install_verify_drift_update_rollback() {
     assert!(upd.status.success(), "stderr: {}", String::from_utf8_lossy(&upd.stderr));
     assert_eq!(fs::read_to_string(&edited).unwrap(), "# user custom edit\n");
 
-    // 4. Repeat install is idempotent and preserves local edit
     let out2 = run_setup(
         &home,
         &[
@@ -165,20 +160,8 @@ fn full_lifecycle_install_verify_drift_update_rollback() {
     assert!(out2.status.success());
     assert_eq!(fs::read_to_string(&edited).unwrap(), "# user custom edit\n");
 
-    // 5. Rollback restores original pre-existing kitty.conf
     let list = run_setup(&home, &["rollback", "--list"]);
     assert!(list.status.success());
-    let first_line = String::from_utf8_lossy(&list.stdout)
-        .lines()
-        .next()
-        .unwrap()
-        .trim()
-        .to_string();
-    let backup_id = first_line.split_whitespace().next().unwrap();
-    let rb = run_setup(&home, &["rollback", "--id", backup_id, "--yes"]);
-    assert!(rb.status.success(), "stderr: {}", String::from_utf8_lossy(&rb.stderr));
-
-    // Confirm latest backup list includes our original snapshot and restore the oldest one
     let backups: Vec<String> = String::from_utf8_lossy(&list.stdout)
         .lines()
         .filter_map(|l| l.split_whitespace().next().map(String::from))
@@ -187,8 +170,95 @@ fn full_lifecycle_install_verify_drift_update_rollback() {
         let rb_old = run_setup(&home, &["rollback", "--id", oldest, "--yes"]);
         assert!(rb_old.status.success());
     }
-    let restored = fs::read_to_string(&pre_kitty).unwrap();
-    assert_eq!(restored, "# original user kitty config\n");
+    assert_eq!(
+        fs::read_to_string(&pre_kitty).unwrap(),
+        "# original user kitty config\n"
+    );
+
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn strict_idempotency_second_run_is_noop() {
+    let home = make_temp_home("idempotent");
+    let args = [
+        "install",
+        "--profile",
+        "workstation",
+        "--gpu-mode",
+        "none",
+        "--yes",
+        "--skip-packages",
+        "--skip-system",
+        "--skip-dconf",
+        "--skip-wallpapers",
+    ];
+
+    // Run 1: fresh deploy
+    let run1 = run_setup(&home, &args);
+    assert!(
+        run1.status.success(),
+        "run1 stderr: {}",
+        String::from_utf8_lossy(&run1.stderr)
+    );
+    let backups_after_1 = run_setup(&home, &["rollback", "--list"]);
+    let count_1 = String::from_utf8_lossy(&backups_after_1.stdout)
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .count();
+
+    // Simulate Caelestia dynamic theme regeneration & a user local edit
+    let scheme = home.join(".local/state/caelestia/scheme.json");
+    let custom_scheme = "{\"name\":\"custom-dynamic\",\"mode\":\"dark\"}\n";
+    fs::write(&scheme, custom_scheme).unwrap();
+
+    let kitty = home.join(".config/kitty/kitty.conf");
+    fs::write(&kitty, "# user local tweak\n").unwrap();
+
+    // Snapshot mtime of transformed files (shell.json & next-wallpaper)
+    let shell_json = home.join(".config/caelestia/shell.json");
+    let next_wall = home.join(".local/bin/next-wallpaper");
+    let shell_mtime_1 = fs::metadata(&shell_json).unwrap().modified().unwrap();
+    let wall_mtime_1 = fs::metadata(&next_wall).unwrap().modified().unwrap();
+
+    std::thread::sleep(std::time::Duration::from_millis(50));
+
+    // Run 2: exact same install command must be a complete no-op!
+    let run2 = run_setup(&home, &args);
+    assert!(
+        run2.status.success(),
+        "run2 stderr: {}",
+        String::from_utf8_lossy(&run2.stderr)
+    );
+    let stdout2 = String::from_utf8_lossy(&run2.stdout);
+    assert!(
+        stdout2.contains("0 new, 0 updated"),
+        "expected 0 new, 0 updated on second run, got:\n{stdout2}"
+    );
+
+    // Zero new backup snapshots created on run 2
+    let backups_after_2 = run_setup(&home, &["rollback", "--list"]);
+    let count_2 = String::from_utf8_lossy(&backups_after_2.stdout)
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .count();
+    assert_eq!(count_1, count_2, "second run created spurious backup!");
+
+    // Transformed files were NOT rewritten
+    assert_eq!(
+        fs::metadata(&shell_json).unwrap().modified().unwrap(),
+        shell_mtime_1,
+        "shell.json was needlessly rewritten on run 2"
+    );
+    assert_eq!(
+        fs::metadata(&next_wall).unwrap().modified().unwrap(),
+        wall_mtime_1,
+        "next-wallpaper was needlessly rewritten on run 2"
+    );
+
+    // Dynamic scheme.json and local kitty.conf edit were preserved intact
+    assert_eq!(fs::read_to_string(&scheme).unwrap(), custom_scheme);
+    assert_eq!(fs::read_to_string(&kitty).unwrap(), "# user local tweak\n");
 
     let _ = fs::remove_dir_all(&home);
 }

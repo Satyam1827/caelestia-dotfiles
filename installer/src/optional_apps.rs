@@ -3,11 +3,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::backup::{BackupSession, copy_dir_recursive};
-use crate::deploy::{deploy_file_checked, write_atomic};
+use crate::deploy::{deploy_file_checked, write_atomic, write_bytes_if_changed};
 use crate::detect::hardware::command_exists;
 use crate::error::Result;
 use crate::services::enable_user_unit;
-use crate::state::InstallState;
+use crate::state::{InstallState, sha256_dir};
 
 /// Build and deploy the vendored zero-copy Intel VA-API `va-wall` daemon in a temp directory.
 #[allow(clippy::too_many_arguments)]
@@ -17,10 +17,23 @@ pub fn install_va_wall(
     username: &str,
     live_wallpaper_dir: &Path,
     output_name: &str,
+    rebuild_force: bool,
     backup: &mut BackupSession,
     state: &mut InstallState,
     dry_run: bool,
 ) -> Result<String> {
+    let src_dir = repo_root.join("assets/va-wall");
+    let current_hash = sha256_dir(&src_dir)?;
+    let bin_path = target_home.join(".local/bin/va-wall");
+    let up_to_date = !rebuild_force
+        && bin_path.is_file()
+        && state.va_wall_source_hash.as_deref() == Some(current_hash.as_str());
+
+    if up_to_date {
+        enable_user_unit(target_home, "va-wall.service", "graphical-session.target", dry_run)?;
+        return Ok("va-wall already built from latest source (skipped rebuild)".to_string());
+    }
+
     if dry_run {
         return Ok(format!(
             "[dry-run] would build va-wall v0.9.0, config dir={}, output={}",
@@ -55,7 +68,7 @@ pub fn install_va_wall(
 
     let tmp = std::env::temp_dir().join(format!("caelestia-va-wall-{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
-    copy_dir_recursive(&repo_root.join("assets/va-wall"), &tmp)?;
+    copy_dir_recursive(&src_dir, &tmp)?;
 
     let status = Command::new("cargo")
         .args(["build", "--release"])
@@ -68,28 +81,32 @@ pub fn install_va_wall(
 
     backup.backup_rel(".local/bin/va-wall")?;
     let bin_bytes = fs::read(tmp.join("target/release/va-wall"))?;
-    write_atomic(&target_home.join(".local/bin/va-wall"), &bin_bytes, Some(0o755))?;
+    write_atomic(&bin_path, &bin_bytes, Some(0o755))?;
     let _ = fs::remove_dir_all(&tmp);
+    state.va_wall_source_hash = Some(current_hash);
 
     fs::create_dir_all(live_wallpaper_dir).ok();
-    let cfg_src = repo_root.join("assets/va-wall-extra/config.conf");
-    let cfg_text = fs::read_to_string(&cfg_src)?;
-    let mut cfg_lines = Vec::new();
-    for line in cfg_text.lines() {
-        if line.starts_with("wallpaper_dir = ") {
-            cfg_lines.push(format!("wallpaper_dir = {}", live_wallpaper_dir.display()));
-        } else if line.starts_with("output = ") {
-            cfg_lines.push(format!("output = {output_name}"));
-        } else {
-            cfg_lines.push(line.to_string());
+    // Preserve existing user-tuned config.conf (playlist, FPS, VeBox color balance)
+    let cfg_dst = target_home.join(".config/va-wall/config.conf");
+    if !cfg_dst.is_file() {
+        let cfg_src = repo_root.join("assets/va-wall-extra/config.conf");
+        let cfg_text = fs::read_to_string(&cfg_src)?;
+        let mut cfg_lines = Vec::new();
+        for line in cfg_text.lines() {
+            if line.starts_with("wallpaper_dir = ") {
+                cfg_lines.push(format!("wallpaper_dir = {}", live_wallpaper_dir.display()));
+            } else if line.starts_with("output = ") {
+                cfg_lines.push(format!("output = {output_name}"));
+            } else {
+                cfg_lines.push(line.to_string());
+            }
         }
+        write_atomic(
+            &cfg_dst,
+            format!("{}\n", cfg_lines.join("\n")).as_bytes(),
+            Some(0o644),
+        )?;
     }
-    backup.backup_rel(".config/va-wall/config.conf")?;
-    write_atomic(
-        &target_home.join(".config/va-wall/config.conf"),
-        format!("{}\n", cfg_lines.join("\n")).as_bytes(),
-        Some(0o644),
-    )?;
 
     deploy_file_checked(
         &repo_root.join("assets/va-wall-extra/rules.conf"),
@@ -202,15 +219,17 @@ pub fn install_openwhispr_helper(
     if let Some(app) = appimage
         && !dry_run
     {
-        write_atomic(
+        let content = format!("{}\n", app.display());
+        write_bytes_if_changed(
             &target_home.join(".config/openwhispr-appimage-path"),
-            format!("{}\n", app.display()).as_bytes(),
+            content.as_bytes(),
             Some(0o644),
         )?;
     }
     for desk in ["openwhispr.desktop", "openwhispr-url-handler.desktop"] {
         let src = repo_root.join("assets/openwhispr").join(desk);
         let rel = format!(".local/share/applications/{desk}");
+        let dst = target_home.join(&rel);
         let mut text = fs::read_to_string(&src)?
             .replace("__HOME__", &target_home.to_string_lossy());
         if let Some(app) = appimage {
@@ -227,9 +246,12 @@ pub fn install_openwhispr_helper(
                 .join("\n")
                 + "\n";
         }
+        if dst.is_file() && fs::read_to_string(&dst).ok().as_deref() == Some(text.as_str()) {
+            continue;
+        }
         backup.backup_rel(&rel)?;
         if !dry_run {
-            write_atomic(&target_home.join(&rel), text.as_bytes(), Some(0o644))?;
+            write_atomic(&dst, text.as_bytes(), Some(0o644))?;
         }
     }
     Ok("Installed OpenWhispr helper, Hyprland binds, desktop entries, and icon".to_string())
