@@ -25,6 +25,22 @@ caelestia-dotfiles/
     └── tui/                    # ratatui + crossterm keyboard-driven interface (Caelestia rose-plum theme)
 ```
 
+## Prerequisites
+
+`caelestia-setup` uses Rust `edition = "2024"`, which requires **Rust 1.85+**, along with `git` and `base-devel` (for linking native crates).
+
+- **Install (if missing):**
+  ```bash
+  sudo pacman -S --needed git base-devel rustup
+  rustup default stable
+  ```
+- **Check version & upgrade (if outdated):**
+  ```bash
+  rustc --version          # must be 1.85+
+  rustup update stable
+  ```
+  *(If you use Arch's `rust` package instead of `rustup`, upgrade with `sudo pacman -Syu rust`.)*
+
 ## Build & Run
 
 ```bash

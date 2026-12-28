@@ -7,6 +7,13 @@ Reproducible, **hardware-flexible**, **interactive** Arch Linux dotfiles for a d
 A modular, keyboard-driven Rust TUI installer and configuration manager lives in [`installer/`](installer/README.md) with declarative profiles (`profiles/*.toml`) and component manifests (`manifests/components.toml`). It detects already-installed packages (skipping reinstalls and offering upgrades for outdated ones), tracks SHA-256 config drift, preserves local edits, and supports full backup/rollback.
 
 ```bash
+# Install prerequisites if missing (Rust 1.85+ required for edition 2024)
+sudo pacman -S --needed git base-devel rustup
+rustup default stable
+# Or if rustup is already installed and outdated:
+# rustc --version          # must be 1.85+
+# rustup update stable     # (or `sudo pacman -Syu rust` if using Arch's rust package)
+
 git clone https://github.com/Satyam1827/caelestia-dotfiles.git ~/caelestia-dotfiles
 cd ~/caelestia-dotfiles/installer
 cargo build --release
