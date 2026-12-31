@@ -14,7 +14,7 @@
             "showDate": false,
             "showSeconds": false
         },
-        "persistent": true,
+        "persistent": false,
         "popouts": {
             "statusIcons": true,
             "tray": true
@@ -66,6 +66,21 @@
         "apps": {
             "explorer": [
                 "nautilus"
+            ]
+        },
+        "idle": {
+            "timeouts": [
+                {
+                    "enabled": true,
+                    "idleAction": "lock",
+                    "timeout": 600
+                },
+                {
+                    "enabled": true,
+                    "idleAction": "dpms off",
+                    "returnAction": "dpms on",
+                    "timeout": 1200
+                }
             ]
         }
     },
@@ -238,6 +253,9 @@
             "apps": false
         }
     },
+    "notifs": {
+        "expire": true
+    },
     "services": {
         "defaultPlayer": "Aeri",
         "gpuType": "None",
@@ -252,6 +270,9 @@
     "utilities": {
         "cards": {
             "keepAwake": true
+        },
+        "toasts": {
+            "audioOutputChanged": false
         }
     }
 }

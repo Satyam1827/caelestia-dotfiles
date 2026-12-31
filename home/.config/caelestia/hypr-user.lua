@@ -56,3 +56,6 @@ if vw_file then
     hl.bind("SUPER + SHIFT + ALT + Left",  hl.dsp.exec_cmd(vw .. " ctl prev"))
     hl.bind("SUPER + SHIFT + ALT + Space", hl.dsp.exec_cmd(vw .. " ctl toggle"))
 end
+
+-- Toggle Caelestia left taskbar in-memory (no shell.json write or config reload!)
+hl.bind("SUPER + ALT + B", hl.dsp.exec_cmd("qs -c caelestia ipc call drawers toggle bar"))
